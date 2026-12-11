@@ -30,6 +30,8 @@ import { DiarioAoVivo } from "./ao-vivo";
 import { Caderno } from "./caderno";
 import type { DadosCaderno } from "@/lib/diario-caderno";
 import { Quadros } from "./quadros";
+import { WikiApp } from "./wiki/wiki-app";
+import type { DadosWiki } from "@/lib/diario-wiki";
 import { BuscaGlobalDiario, type ItemBuscaGlobal } from "./diario-busca-global";
 import type { QuadroResumoDTO } from "@/lib/diario-quadro-tipos";
 import { exigir } from "@/lib/acoes";
@@ -49,6 +51,8 @@ type Props = {
   autores: Record<string, string>;
   calendario: CalendarioDiarioDTO | null;
   quadros?: QuadroResumoDTO[];
+  wikiDados?: DadosWiki | null;
+  embutido?: boolean;
   areaInicial?: "quadros";
   escopoInicial?: "tudo" | "meu" | "publico";
   atalho?: boolean;
@@ -56,7 +60,7 @@ type Props = {
   avisoLeitura?: string;
 };
 
-type Modo = "caderno" | "quadros";
+type Modo = "caderno" | "wiki" | "linha" | "quadros";
 
 type Gaveta =
   | { m: "nota"; id: string }
@@ -75,6 +79,8 @@ export function DiarioView({
   autores,
   calendario,
   quadros,
+  wikiDados,
+  embutido = false,
   areaInicial,
   atalho = true,
   somenteLeitura = false,
@@ -85,31 +91,38 @@ export function DiarioView({
   const [pedidoPagina, setPedidoPagina] = useState<{ id: string; n: number } | null>(null);
   const pedirPagina = useCallback((id: string) => setPedidoPagina((p) => ({ id, n: (p?.n ?? 0) + 1 })), []);
   const [modo, setModoEstado] = useState<Modo>(areaInicial ?? "caderno");
+  const [wikiPaginaId, setWikiPaginaId] = useState<string | null>(null);
   const [pedidoSair, setPedidoSair] = useState(0);
 
-  const setModo = useCallback((m: Modo) => {
-    setModoEstado(m);
-    setPedidoPagina(null);
-    try {
-      const url = new URL(window.location.href);
-      if (m === "quadros") url.searchParams.set("area", "quadros");
-      else url.searchParams.delete("area");
-      if (url.href !== window.location.href) {
-        window.history.pushState(window.history.state, "", url);
+  const setModo = useCallback(
+    (m: Modo) => {
+      setModoEstado(m);
+      setPedidoPagina(null);
+      if (m !== "wiki") setWikiPaginaId(null);
+      if (embutido) return;
+      try {
+        const url = new URL(window.location.href);
+        if (m === "quadros") url.searchParams.set("area", "quadros");
+        else url.searchParams.delete("area");
+        if (url.href !== window.location.href) {
+          window.history.pushState(window.history.state, "", url);
+        }
+      } catch {
+        /* sem history */
       }
-    } catch {
-      /* sem history */
-    }
-  }, []);
+    },
+    [embutido],
+  );
 
   useEffect(() => {
+    if (embutido) return;
     const aoVoltar = () => {
       const area = new URLSearchParams(window.location.search).get("area");
       setModoEstado(area === "quadros" && quadros ? "quadros" : "caderno");
     };
     window.addEventListener("popstate", aoVoltar);
     return () => window.removeEventListener("popstate", aoVoltar);
-  }, [quadros]);
+  }, [quadros, embutido]);
 
   useEffect(() => {
     if (areaInicial) return;
@@ -127,7 +140,17 @@ export function DiarioView({
   const fecharCaptura = useCallback(() => setCapturando(false), []);
 
   const rotaWiki = `/diario/${mesaId}/wiki`;
-  const abrirNaWiki = useCallback((id: string) => router.push(`${rotaWiki}?pagina=${id}`), [router, rotaWiki]);
+  const abrirNaWiki = useCallback(
+    (id: string) => {
+      if (wikiDados) {
+        setWikiPaginaId(id);
+        setModoEstado("wiki");
+        return;
+      }
+      router.push(`${rotaWiki}?pagina=${id}`);
+    },
+    [router, rotaWiki, wikiDados],
+  );
 
   function abrirDeFora(alvo: string) {
     const [tipo, id] = alvo.split(":");
@@ -272,7 +295,7 @@ export function DiarioView({
         titulo: rotuloSessao(s),
         detalhe: s.ativa ? "Ao vivo" : undefined,
         icone: "fa-flag",
-        aoAbrir: () => router.push(`${rotaWiki}?aba=linha`),
+        aoAbrir: () => (wikiDados ? setModo("linha") : router.push(`${rotaWiki}?aba=linha`)),
       });
     }
     for (const q of quadros ?? []) {
@@ -296,18 +319,42 @@ export function DiarioView({
           type="button"
           className="diario-aba"
           aria-pressed={modo === "caderno"}
-          onClick={() => {
-            if (modo === "quadros") setModo("caderno");
-          }}
+          onClick={() => setModo("caderno")}
         >
           <i className="fas fa-book" /> Diário
         </button>
-        <Link href={rotaWiki} className="diario-aba">
-          <i className="fas fa-earth-americas" /> Wiki da mesa
-        </Link>
-        <Link href={`${rotaWiki}?aba=linha`} className="diario-aba">
-          <i className="fas fa-timeline" /> Linha do tempo
-        </Link>
+        {wikiDados ? (
+          <>
+            <button
+              type="button"
+              className="diario-aba"
+              aria-pressed={modo === "wiki"}
+              onClick={() => {
+                setWikiPaginaId(null);
+                setModo("wiki");
+              }}
+            >
+              <i className="fas fa-earth-americas" /> Wiki da mesa
+            </button>
+            <button
+              type="button"
+              className="diario-aba"
+              aria-pressed={modo === "linha"}
+              onClick={() => setModo("linha")}
+            >
+              <i className="fas fa-timeline" /> Linha do tempo
+            </button>
+          </>
+        ) : (
+          <>
+            <Link href={rotaWiki} className="diario-aba">
+              <i className="fas fa-earth-americas" /> Wiki da mesa
+            </Link>
+            <Link href={`${rotaWiki}?aba=linha`} className="diario-aba">
+              <i className="fas fa-timeline" /> Linha do tempo
+            </Link>
+          </>
+        )}
         {quadros && (
           <button type="button" className="diario-aba" aria-pressed={modo === "quadros"} onClick={() => setModo("quadros")}>
             <i className="fas fa-diagram-project" /> Quadros
@@ -316,7 +363,7 @@ export function DiarioView({
         <BuscaGlobalDiario itens={itensBuscaGlobal} />
       </div>
 
-      {modo === "quadros" ? null : (
+      {modo !== "caderno" ? null : (
         <p className="diario-aviso">
           {avisoLeitura ??
             (ehNarrador
@@ -327,6 +374,14 @@ export function DiarioView({
 
       {modo === "quadros" && quadros ? (
         <Quadros mesaId={mesaId} meuId={meuId} quadros={quadros} autores={autores} somenteLeitura={somenteLeitura} />
+      ) : (modo === "wiki" || modo === "linha") && wikiDados ? (
+        <WikiApp
+          mesaId={mesaId}
+          dados={wikiDados}
+          embutido
+          abaInicial={modo === "linha" ? "linha" : "paginas"}
+          paginaInicial={wikiPaginaId}
+        />
       ) : (
         <Caderno
           mesaId={mesaId}

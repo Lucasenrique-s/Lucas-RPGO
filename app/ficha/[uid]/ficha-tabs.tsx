@@ -24,6 +24,7 @@ import { alvosPericiaCustom, type Atributo, type EfeitosAgregados } from "@/lib/
 import type { SubfichaCard } from "@/lib/resumo-personagem";
 import { ABAS, type AbaFicha } from "@/lib/subficha";
 import type { DadosDiario } from "@/lib/diario-carregar";
+import type { DadosWiki } from "@/lib/diario-wiki";
 import type { QuadroResumoDTO } from "@/lib/diario-quadro-tipos";
 import { DiarioView } from "@/app/diario/[mesaId]/diario-view";
 
@@ -68,6 +69,7 @@ type Props = {
   diario: DadosDiario | null;
   // Quadros de investigação (a área aparece no Diário quando há lista).
   quadros: QuadroResumoDTO[] | null;
+  wikiDados: DadosWiki | null;
   objetivos: Objetivo[];
   isNarradorDaMesa: boolean;
   tripulantes: Tripulante[];
@@ -109,6 +111,7 @@ export function FichaTabs({
   calendario,
   diario,
   quadros,
+  wikiDados,
   objetivos,
   isNarradorDaMesa,
   tripulantes,
@@ -450,6 +453,8 @@ export function FichaTabs({
             autores={diario.autores}
             calendario={diario.calendario}
             quadros={quadros ?? undefined}
+            wikiDados={wikiDados}
+            embutido
             escopoInicial="meu"
             atalho={false}
             somenteLeitura={diario.somenteLeitura}

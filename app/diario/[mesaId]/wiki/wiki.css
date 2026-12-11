@@ -2522,3 +2522,19 @@ a.wv-cartao {
   color: #33312c;
   text-align: center;
 }
+
+
+/* ─── Modo embutido (aba Diário dentro da ficha) ───────────────────────── */
+.wv--embutido {
+  padding: 0;
+  min-height: 0;
+  background: transparent;
+}
+.wv-embutido-acoes {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}

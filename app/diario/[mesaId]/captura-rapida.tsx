@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { exigir } from "@/lib/acoes";
 import { extrairAtalhos } from "@/lib/diario-tipos";
 import type { ContextoRico, OpcaoRef } from "@/components/descricao-rica/atomos";
-import type { ConfigMencao } from "@/lib/diario-mencao";
-import { EditorComImagem, avisar } from "./diario-partes";
+import { EditorDiario } from "@/components/diario-editor/editor-diario";
+import { classeDaMencao, type ConfigMencao } from "@/lib/diario-mencao";
+import { avisar, enviarImagem } from "./diario-partes";
 import { criarNotaDiario } from "./actions";
 
 // Caixa de anotação rápida: Ctrl+J (ou N, fora de um campo de texto) abre; Ctrl+Enter
@@ -68,6 +69,12 @@ export function CapturaRapida({
 }) {
   const [texto, setTexto] = useState("");
   const [salvando, setSalvando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+
+  const paginas = useMemo(
+    () => refs.filter((r) => r.tipo === "ficha").map((r) => ({ id: r.id, nome: r.nome, apelidos: [] as string[] })),
+    [refs],
+  );
 
   // Atalho global.
   useEffect(() => {
@@ -137,22 +144,24 @@ export function CapturaRapida({
             {rotuloSessao} · {new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
           </span>
         </div>
-        <EditorComImagem
-          mesaId={mesaId}
-          meuId={meuId}
+        <EditorDiario
           valor={texto}
-          onChange={mudar}
-          refs={refs}
-          cfg={cfg}
-          contexto={contexto}
+          aoMudar={mudar}
           placeholder="Digite e use Ctrl+Enter para salvar. @ menciona, #tag, “! ” no começo marca importante."
+          cfg={cfg}
+          paginas={paginas}
+          categorias={[]}
+          visual={() => undefined}
+          classe={(tipo, id) => contexto.refs?.[`${tipo}:${id}`]?.classe ?? (tipo === "ficha" ? "desc-mencao--vazia" : classeDaMencao(tipo))}
+          enviarImagem={(arquivo) => enviarImagem(mesaId, meuId, arquivo)}
+          aoOcupar={setEnviando}
         />
         <div className="diario-form-acoes">
           <button type="button" className="diario-btn" onClick={aoFechar} disabled={salvando}>
             Fechar (o rascunho fica)
           </button>
-          <button type="button" className="diario-btn diario-btn--primario" onClick={() => void salvar()} disabled={salvando || !texto.trim()}>
-            {salvando ? "Salvando..." : "Salvar · Ctrl+Enter"}
+          <button type="button" className="diario-btn diario-btn--primario" onClick={() => void salvar()} disabled={salvando || enviando || !texto.trim()}>
+            {salvando ? "Salvando..." : enviando ? "Enviando imagem..." : "Salvar · Ctrl+Enter"}
           </button>
         </div>
       </div>

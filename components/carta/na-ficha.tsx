@@ -109,7 +109,16 @@ export function ModalCartaFicha({
   );
 }
 
-// Uma carta na grade: clicar abre o modal; embaixo, os botões da ficha.
+type PropsReordenar = {
+  item: object;
+  alca: {
+    onPointerDown?: (e: React.PointerEvent<HTMLElement>) => void;
+    onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
+  };
+  vaga: string;
+};
+
+// Uma carta na grade: clicar abre o modal; arrastar reordena; embaixo, os botões da ficha.
 export function CartaNaGrade({
   carta,
   onAbrir,
@@ -121,8 +130,11 @@ export function CartaNaGrade({
   onAbrir: () => void;
   rodape?: ReactNode;
   travada?: boolean;
-  reordenar?: { item: object; alca: object; vaga: string };
+  reordenar?: PropsReordenar;
 }) {
+  const inicioArrasto = useRef<{ x: number; y: number } | null>(null);
+  const foiArrasto = useRef(false);
+
   return (
     <div
       className={`ficha-carta${travada ? " ficha-carta-travada" : ""}${reordenar ? ` com-alca${reordenar.vaga}` : ""}`}
@@ -132,34 +144,39 @@ export function CartaNaGrade({
         role="button"
         tabIndex={0}
         className="ficha-carta-clique"
+        onPointerDown={(e) => {
+          foiArrasto.current = false;
+          if ((e.target as HTMLElement).closest(".desc-chip")) return;
+          inicioArrasto.current = { x: e.clientX, y: e.clientY };
+          reordenar?.alca.onPointerDown?.(e);
+        }}
+        onPointerMove={(e) => {
+          if (!inicioArrasto.current || foiArrasto.current) return;
+          if (Math.hypot(e.clientX - inicioArrasto.current.x, e.clientY - inicioArrasto.current.y) >= 5) {
+            foiArrasto.current = true;
+          }
+        }}
         onClick={(e) => {
+          if (foiArrasto.current) {
+            foiArrasto.current = false;
+            inicioArrasto.current = null;
+            return;
+          }
+          inicioArrasto.current = null;
           if (!(e.target as HTMLElement).closest(".desc-chip")) onAbrir();
         }}
         onKeyDown={(e) => {
           if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             onAbrir();
+            return;
           }
+          reordenar?.alca.onKeyDown?.(e);
         }}
       >
         <Carta carta={carta} interativa style={{ "--escala": 0.68 } as CSSProperties} />
       </div>
-      {(rodape || reordenar) && (
-        <div className="ficha-carta-rodape">
-          {reordenar && (
-            <button
-              type="button"
-              className="ficha-carta-icone ficha-carta-alca"
-              title="Arraste para reordenar (ou use as setas)"
-              aria-label={`Reordenar ${carta.titulo}`}
-              {...reordenar.alca}
-            >
-              <i className="fas fa-grip-vertical" />
-            </button>
-          )}
-          {rodape}
-        </div>
-      )}
+      {rodape && <div className="ficha-carta-rodape">{rodape}</div>}
     </div>
   );
 }

@@ -106,11 +106,10 @@ button.nome-abre-carta:focus-visible .nome-abre-carta-icone {
   border-color: var(--primary);
   color: var(--primary);
 }
-.ficha-carta-alca {
+.ficha-carta.com-alca .ficha-carta-clique {
   cursor: grab;
-  touch-action: none;
 }
-.ficha-carta-alca:active {
+.ficha-carta.com-alca .ficha-carta-clique:active {
   cursor: grabbing;
 }
 @media (max-width: 560px) {

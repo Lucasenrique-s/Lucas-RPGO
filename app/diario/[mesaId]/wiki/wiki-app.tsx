@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Swal from "sweetalert2";
 import { exigir, type Resultado } from "@/lib/acoes";
@@ -20,13 +20,39 @@ import { Galeria } from "./galeria";
 import { PaginaView } from "./pagina";
 import { Preferencias } from "./preferencias";
 import { Retrato } from "./partes";
+import "./wiki.css";
 
-export function WikiApp({ mesaId, dados }: { mesaId: string; dados: DadosWiki }) {
+export function WikiApp({
+  mesaId,
+  dados,
+  embutido = false,
+  abaInicial = "paginas",
+  paginaInicial = null,
+}: {
+  mesaId: string;
+  dados: DadosWiki;
+  embutido?: boolean;
+  abaInicial?: "paginas" | "linha";
+  paginaInicial?: string | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const busca = useSearchParams();
-  const abertaId = busca.get("pagina");
-  const naLinha = busca.get("aba") === "linha";
+  const [abertaLocal, setAbertaLocal] = useState<string | null>(paginaInicial);
+  const [naLinhaLocal, setNaLinhaLocal] = useState(abaInicial === "linha");
+
+  useEffect(() => {
+    if (!embutido) return;
+    setNaLinhaLocal(abaInicial === "linha");
+  }, [embutido, abaInicial]);
+
+  useEffect(() => {
+    if (!embutido) return;
+    if (paginaInicial !== undefined) setAbertaLocal(paginaInicial);
+  }, [embutido, paginaInicial]);
+
+  const abertaId = embutido ? abertaLocal : busca.get("pagina");
+  const naLinha = embutido ? naLinhaLocal : busca.get("aba") === "linha";
   // Editor de modelo aberto: o id da categoria, ou null para uma nova.
   const [modelo, setModelo] = useState<{ id: string | null } | null>(null);
 
@@ -49,6 +75,7 @@ export function WikiApp({ mesaId, dados }: { mesaId: string; dados: DadosWiki })
     // Só o endereço muda: os dados já estão aqui, então sem ida ao servidor
     // (o Next sincroniza pushState com useSearchParams; o voltar funciona).
     const ir = (mudar: (q: URLSearchParams) => void) => {
+      if (embutido) return;
       const q = new URLSearchParams(window.location.search);
       q.delete("item");
       mudar(q);
@@ -56,17 +83,28 @@ export function WikiApp({ mesaId, dados }: { mesaId: string; dados: DadosWiki })
       window.history.pushState(null, "", s ? `${pathname}?${s}` : pathname);
       window.scrollTo({ top: 0 });
     };
-    const abrir = (id: string | null) =>
+    const abrir = (id: string | null) => {
+      if (embutido) {
+        setAbertaLocal(id);
+        return;
+      }
       ir((q) => {
         if (id) q.set("pagina", id);
         else q.delete("pagina");
       });
-    const verNaLinha = (id: string) =>
+    };
+    const verNaLinha = (id: string) => {
+      if (embutido) {
+        setAbertaLocal(null);
+        setNaLinhaLocal(true);
+        return;
+      }
       ir((q) => {
         q.delete("pagina");
         q.set("aba", "linha");
         q.set("item", id);
       });
+    };
     const avisar = (erro: string) =>
       void Swal.fire({ icon: "error", title: "Erro", text: erro, background: "var(--bg-card)", color: "var(--text-main)" });
     const acao = async <T extends object>(r: Promise<Resultado<T>>, falha = "Não deu certo.") => {
@@ -114,6 +152,11 @@ export function WikiApp({ mesaId, dados }: { mesaId: string; dados: DadosWiki })
 
   const aberta = abertaId ? wiki.pagina(abertaId) : undefined;
   const mudarAba = (linha: boolean) => {
+    if (embutido) {
+      setAbertaLocal(null);
+      setNaLinhaLocal(linha);
+      return;
+    }
     const q = new URLSearchParams(window.location.search);
     q.delete("pagina");
     q.delete("item");
@@ -125,16 +168,62 @@ export function WikiApp({ mesaId, dados }: { mesaId: string; dados: DadosWiki })
 
   return (
     <CtxWiki.Provider value={wiki}>
-      <div className="wv">
-        <header className="wv-topo">
-          <BotaoVoltar fallbackHref={`/diario/${mesaId}`} className="wv-voltar" title="Voltar">
-            <i className="fas fa-arrow-left" />
-          </BotaoVoltar>
-          <div className="wv-marca">
-            <span className="wv-kicker">Diário de bordo</span>
-            <h1>{dados.mesaNome}</h1>
-          </div>
-          <div className="wv-topo-acoes">
+      <div className={`wv${embutido ? " wv--embutido" : ""}`}>
+        {!embutido ? (
+          <>
+            <header className="wv-topo">
+              <BotaoVoltar fallbackHref={`/diario/${mesaId}`} className="wv-voltar" title="Voltar">
+                <i className="fas fa-arrow-left" />
+              </BotaoVoltar>
+              <div className="wv-marca">
+                <span className="wv-kicker">Diário de bordo</span>
+                <h1>{dados.mesaNome}</h1>
+              </div>
+              <div className="wv-topo-acoes">
+                {dados.ehNarrador && (
+                  <>
+                    <button
+                      type="button"
+                      className={`btn-paleta wv-btn-previa${previaJogador ? " is-ativo" : ""}`}
+                      onClick={() => setPreviaJogador((v) => !v)}
+                      aria-pressed={previaJogador}
+                      title={previaJogador ? "Sair da prévia de jogador" : "Ver como jogador (oculta páginas e acontecimentos ocultos)"}
+                    >
+                      <i className={`fas ${previaJogador ? "fa-eye-slash" : "fa-eye"}`} />
+                      <span>{previaJogador ? "Sair da prévia" : "Ver como jogador"}</span>
+                    </button>
+                    <button type="button" className="btn-paleta" onClick={() => setPreferencias(true)} title="Preferências da wiki" aria-label="Preferências da wiki">
+                      <i className="fas fa-gear" />
+                    </button>
+                  </>
+                )}
+                <ThemeButton />
+              </div>
+            </header>
+
+            <div className="wv-barra">
+              <nav className="wv-abas" aria-label="Diário">
+                <Link href={`/diario/${mesaId}`} className="wv-aba-link">
+                  <i className="fas fa-book" /> Diário
+                </Link>
+                <button type="button" aria-pressed={!naLinha} onClick={() => (naLinha ? mudarAba(false) : wiki.abrir(null))}>
+                  <i className="fas fa-earth-americas" /> Wiki da mesa
+                </button>
+                <button type="button" aria-pressed={naLinha} onClick={() => mudarAba(true)}>
+                  <i className="fas fa-timeline" /> Linha do tempo
+                </button>
+                <Link href={`/diario/${mesaId}?area=quadros`} className="wv-aba-link">
+                  <i className="fas fa-diagram-project" /> Quadros
+                </Link>
+              </nav>
+              <div className="wv-barra-busca">
+                <BuscaWiki />
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="wv-embutido-acoes">
+            <BuscaWiki />
             {dados.ehNarrador && (
               <>
                 <button
@@ -142,7 +231,6 @@ export function WikiApp({ mesaId, dados }: { mesaId: string; dados: DadosWiki })
                   className={`btn-paleta wv-btn-previa${previaJogador ? " is-ativo" : ""}`}
                   onClick={() => setPreviaJogador((v) => !v)}
                   aria-pressed={previaJogador}
-                  title={previaJogador ? "Sair da prévia de jogador" : "Ver como jogador (oculta páginas e acontecimentos ocultos)"}
                 >
                   <i className={`fas ${previaJogador ? "fa-eye-slash" : "fa-eye"}`} />
                   <span>{previaJogador ? "Sair da prévia" : "Ver como jogador"}</span>
@@ -152,29 +240,8 @@ export function WikiApp({ mesaId, dados }: { mesaId: string; dados: DadosWiki })
                 </button>
               </>
             )}
-            <ThemeButton />
           </div>
-        </header>
-
-        <div className="wv-barra">
-          <nav className="wv-abas" aria-label="Diário">
-            <Link href={`/diario/${mesaId}`} className="wv-aba-link">
-              <i className="fas fa-book" /> Diário
-            </Link>
-            <button type="button" aria-pressed={!naLinha} onClick={() => (naLinha ? mudarAba(false) : wiki.abrir(null))}>
-              <i className="fas fa-earth-americas" /> Wiki da mesa
-            </button>
-            <button type="button" aria-pressed={naLinha} onClick={() => mudarAba(true)}>
-              <i className="fas fa-timeline" /> Linha do tempo
-            </button>
-            <Link href={`/diario/${mesaId}?area=quadros`} className="wv-aba-link">
-              <i className="fas fa-diagram-project" /> Quadros
-            </Link>
-          </nav>
-          <div className="wv-barra-busca">
-            <BuscaWiki />
-          </div>
-        </div>
+        )}
 
         {previaJogador && (
           <div className="wv-faixa-previa" role="status">
