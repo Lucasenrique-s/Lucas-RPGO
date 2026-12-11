@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { corDaPessoa, iniciais } from "@/lib/diario-quadro-presenca";
 import { rotuloSessao } from "@/lib/diario-tipos";
 import type { RefSessaoDTO } from "@/lib/diario-quadro-tipos";
@@ -95,6 +95,15 @@ export function Vista({
   const [painel, setPainel] = useState<Painel | null>(null);
   const arquivo = useRef<HTMLInputElement>(null);
   const alterna = (p: Painel) => setPainel((a) => (a === p ? null : p));
+
+  useEffect(() => {
+    if (!painel) return;
+    const aoTecla = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPainel(null);
+    };
+    window.addEventListener("keydown", aoTecla);
+    return () => window.removeEventListener("keydown", aoTecla);
+  }, [painel]);
 
   const filtrando = camada !== null && camada < sessoes.length - 1;
   const temFiltroAtivo = filtros.tipos.size > 0 || filtros.diaMin !== null || filtros.diaMax !== null;

@@ -48,17 +48,17 @@ import {
 export const ENTRE = "entre"; // "Entre sessÃµes" (sessaoId nulo)
 const NOVA_SESSAO = "__nova-sessao__";
 
-// Pede nÃºmero e tÃ­tulo de uma sessÃ£o jogada antes do sistema e a registra. Erros do servidor
-// (ex.: "a sessÃ£o 7 jÃ¡ estÃ¡ registrada") aparecem dentro do prÃ³prio diÃ¡logo, sem fechÃ¡-lo.
+// Pede número e título de uma sessão jogada antes do sistema e a registra. Erros do servidor
+// (ex.: "a sessão 7 já está registrada") aparecem dentro do próprio diálogo, sem fechá-lo.
 export async function registrarSessaoAnterior(mesaId: string, sessoes: SessaoDiarioDTO[]): Promise<SessaoDiarioDTO | null> {
   const sugerido = numeroSugerido(sessoes.map((s) => s.numero));
   const r = await Swal.fire<SessaoDiarioDTO>({
-    title: "Registrar sessÃ£o anterior",
+    title: "Registrar sessão anterior",
     html:
-      `<p style="margin:0 0 12px;font-size:14px;opacity:.8">Uma sessÃ£o que vocÃªs jogaram antes de usar o diÃ¡rio. ` +
-      `Ela entra na ordem pelo nÃºmero, e qualquer um da mesa pode anotar nela.</p>` +
-      `<input id="sa-numero" class="swal2-input" type="number" min="1" max="9999" placeholder="NÃºmero da sessÃ£o" value="${sugerido ?? ""}">` +
-      `<input id="sa-titulo" class="swal2-input" maxlength="80" placeholder="TÃ­tulo (opcional)">`,
+      `<p style="margin:0 0 12px;font-size:14px;opacity:.8">Uma sessão que vocês jogaram antes de usar o diário. ` +
+      `Ela entra na ordem pelo número, e qualquer um da mesa pode anotar nela.</p>` +
+      `<input id="sa-numero" class="swal2-input" type="number" min="1" max="9999" placeholder="Número da sessão" value="${sugerido ?? ""}">` +
+      `<input id="sa-titulo" class="swal2-input" maxlength="80" placeholder="Título (opcional)">`,
     focusConfirm: false,
     showCancelButton: true,
     confirmButtonText: "Registrar",
@@ -70,13 +70,13 @@ export async function registrarSessaoAnterior(mesaId: string, sessoes: SessaoDia
       const numero = Number((document.getElementById("sa-numero") as HTMLInputElement | null)?.value);
       const titulo = (document.getElementById("sa-titulo") as HTMLInputElement | null)?.value ?? "";
       if (!Number.isInteger(numero) || numero < 1 || numero > 9999) {
-        Swal.showValidationMessage("Informe o nÃºmero da sessÃ£o (1 a 9999).");
+        Swal.showValidationMessage("Informe o número da sessão (1 a 9999).");
         return false;
       }
       try {
         return exigir(await criarSessaoAnteriorDiario(mesaId, { numero, titulo })).sessao;
       } catch (e) {
-        Swal.showValidationMessage(e instanceof Error ? e.message : "Falha ao registrar a sessÃ£o.");
+        Swal.showValidationMessage(e instanceof Error ? e.message : "Falha ao registrar a sessão.");
         return false;
       }
     },
@@ -84,8 +84,8 @@ export async function registrarSessaoAnterior(mesaId: string, sessoes: SessaoDia
   return r.isConfirmed && r.value ? r.value : null;
 }
 
-// As sessÃµes do servidor mais as que acabaram de ser registradas aqui (a lista do servidor
-// sÃ³ chega com a prÃ³xima atualizaÃ§Ã£o). Mais recente primeiro, como o servidor manda.
+// As sessões do servidor mais as que acabaram de ser registradas aqui (a lista do servidor
+// só chega com a próxima atualização). Mais recente primeiro, como o servidor manda.
 export function useSessoesComNovas(sessoes: SessaoDiarioDTO[]) {
   const [novas, setNovas] = useState<SessaoDiarioDTO[]>([]);
   const todas = useMemo(
@@ -95,8 +95,8 @@ export function useSessoesComNovas(sessoes: SessaoDiarioDTO[]) {
   return { todas, adicionar: (s: SessaoDiarioDTO) => setNovas((l) => [...l, s]) };
 }
 
-// Escolhe a sessÃ£o de uma anotaÃ§Ã£o: as da mesa, "Entre sessÃµes" ou uma sessÃ£o anterior ao
-// sistema, que Ã© registrada na hora. `valor` Ã© o id da sessÃ£o ou ENTRE.
+// Escolhe a sessão de uma anotação: as da mesa, "Entre sessões" ou uma sessão anterior ao
+// sistema, que é registrada na hora. `valor` é o id da sessão ou ENTRE.
 export function SeletorSessao({
   mesaId,
   sessoes,
@@ -104,11 +104,11 @@ export function SeletorSessao({
   aoMudar,
   aoRegistrar,
   className,
-  rotulo = "Escolher a sessÃ£o da anotaÃ§Ã£o",
+  rotulo = "Escolher a sessão da anotação",
   extras = [],
 }: {
   mesaId: string;
-  // JÃ¡ com as sessÃµes novas (useSessoesComNovas).
+  // Já com as sessões novas (useSessoesComNovas).
   sessoes: SessaoDiarioDTO[];
   valor: string;
   aoMudar: (valor: string) => void;
@@ -138,8 +138,8 @@ export function SeletorSessao({
           {x.rotulo}
         </option>
       ))}
-      <option value={ENTRE}>Entre sessÃµes</option>
-      <option value={NOVA_SESSAO}>ï¼‹ Registrar sessÃ£o anteriorâ€¦</option>
+      <option value={ENTRE}>Entre sessões</option>
+      <option value={NOVA_SESSAO}>＋ Registrar sessão anterior…</option>
     </select>
   );
 }

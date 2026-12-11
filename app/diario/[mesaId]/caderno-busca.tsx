@@ -94,7 +94,11 @@ export function BuscaCaderno({
   }
 
   function teclas(e: React.KeyboardEvent) {
-    if (e.key === "Escape") return void (busca ? setBusca("") : (e.currentTarget as HTMLElement).blur());
+    if (e.key === "Escape") {
+      e.preventDefault();
+      fechar();
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!total) return;
       e.preventDefault();

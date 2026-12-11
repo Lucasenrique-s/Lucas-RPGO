@@ -57,7 +57,24 @@ export function WikiApp({
   const [modelo, setModelo] = useState<{ id: string | null } | null>(null);
 
   const [preferencias, setPreferencias] = useState(false);
+  const [relacoesLocais, setRelacoesLocais] = useState(dados.relacoes);
+  useEffect(() => {
+    setRelacoesLocais(dados.relacoes);
+  }, [dados.relacoes]);
   const [previaJogador, setPreviaJogador] = useState(false);
+  const [aguardandoId, setAguardandoId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (aguardandoId && dados.paginas.some((p) => p.id === aguardandoId)) {
+      setAguardandoId(null);
+    }
+  }, [aguardandoId, dados.paginas]);
+
+  useEffect(() => {
+    if (!aguardandoId) return;
+    const t = window.setTimeout(() => setAguardandoId(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [aguardandoId]);
 
   const wiki = useMemo<Wiki>(() => {
     const acesso = previaJogador
@@ -68,8 +85,8 @@ export function WikiApp({
       : dados.paginas;
     const idsVisiveis = new Set(paginasVisiveis.map((p) => p.id));
     const relacoesVisiveis = previaJogador
-      ? dados.relacoes.filter((r) => idsVisiveis.has(r.deId) && idsVisiveis.has(r.paraId))
-      : dados.relacoes;
+      ? relacoesLocais.filter((r) => idsVisiveis.has(r.deId) && idsVisiveis.has(r.paraId))
+      : relacoesLocais;
     const porId = new Map(paginasVisiveis.map((p) => [p.id, p]));
     const catPorId = new Map(dados.categorias.map((c) => [c.id, c]));
     // Só o endereço muda: os dados já estão aqui, então sem ida ao servidor
@@ -84,6 +101,7 @@ export function WikiApp({
       window.scrollTo({ top: 0 });
     };
     const abrir = (id: string | null) => {
+      if (id && !porId.has(id)) setAguardandoId(id);
       if (embutido) {
         setAbertaLocal(id);
         return;
@@ -109,9 +127,9 @@ export function WikiApp({
       void Swal.fire({ icon: "error", title: "Erro", text: erro, background: "var(--bg-card)", color: "var(--text-main)" });
     const acao = async <T extends object>(r: Promise<Resultado<T>>, falha = "Não deu certo.") => {
       try {
-        // As ações chamam revalidatePath: a página nova já volta na mesma
-        // resposta, sem um router.refresh() a mais.
-        return exigir(await r);
+        const res = exigir(await r);
+        router.refresh();
+        return res;
       } catch (e) {
         avisar(e instanceof Error ? e.message : falha);
         return null;
@@ -135,9 +153,10 @@ export function WikiApp({
       categorias: dados.categorias,
       paginas: paginasVisiveis,
       relacoes: relacoesVisiveis,
+      setRelacoes: setRelacoesLocais,
       colecoes: dados.colecoes,
       notas: dados.notas,
-      dados: previaJogador ? { ...dados, paginas: paginasVisiveis, relacoes: relacoesVisiveis } : dados,
+      dados: previaJogador ? { ...dados, paginas: paginasVisiveis, relacoes: relacoesVisiveis } : { ...dados, relacoes: relacoesLocais },
       pagina: (id) => porId.get(id),
       categoria: (id) => (id ? (catPorId.get(id) ?? SEM_CATEGORIA) : SEM_CATEGORIA),
       nomeAutor: (id) => (id === dados.meuId ? "Você" : (dados.autores[id] ?? "Alguém da mesa")),
@@ -148,7 +167,7 @@ export function WikiApp({
       avisar,
       rico: { contexto, cfg: montarConfigMencao(paginasVisiveis, dados.sessoes, dados.calendario) },
     };
-  }, [dados, mesaId, pathname, router, setModelo, previaJogador]);
+  }, [dados, relacoesLocais, mesaId, pathname, router, setModelo, previaJogador]);
 
   const aberta = abertaId ? wiki.pagina(abertaId) : undefined;
   const mudarAba = (linha: boolean) => {
@@ -255,12 +274,18 @@ export function WikiApp({
         )}
 
         {abertaId && !aberta ? (
-          <div className="wv-vazio wv-vazio--bloco">
-            <p>Esta página não está na sua wiki: foi apagada, é privada de outra pessoa ou ainda está oculta.</p>
-            <button type="button" className="wv-btn" onClick={() => wiki.abrir(null)}>
-              Ver todas as páginas
-            </button>
-          </div>
+          abertaId === aguardandoId ? (
+            <div className="wv-vazio wv-vazio--bloco">
+              <p>Abrindo página…</p>
+            </div>
+          ) : (
+            <div className="wv-vazio wv-vazio--bloco">
+              <p>Esta página não está na sua wiki: foi apagada, é privada de outra pessoa ou ainda está oculta.</p>
+              <button type="button" className="wv-btn" onClick={() => wiki.abrir(null)}>
+                Ver todas as páginas
+              </button>
+            </div>
+          )
         ) : aberta ? (
           <PaginaView key={aberta.id} p={aberta} />
         ) : (

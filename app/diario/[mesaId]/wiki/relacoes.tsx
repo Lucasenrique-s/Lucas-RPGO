@@ -12,7 +12,7 @@ import { useWiki } from "./contexto";
 import { LinkPagina, PilulaPagina, Retrato } from "./partes";
 
 export function Relacoes({ p }: { p: PaginaDTO }) {
-  const { mesaId, acesso, paginas, relacoes, categoria, pagina, acao } = useWiki();
+  const { mesaId, acesso, paginas, relacoes, setRelacoes, categoria, pagina, acao } = useWiki();
   const [criando, setCriando] = useState(false);
   // O que um campo-relação da ficha já mostra não se repete aqui.
   const naFicha = categoria(p.categoriaId).campos.flatMap((f) => (f.relacao ? [f.relacao.aqui] : []));
@@ -55,7 +55,10 @@ export function Relacoes({ p }: { p: PaginaDTO }) {
                         <button
                           type="button"
                           className="wv-rel-x"
-                          onClick={() => void acao(apagarRelacaoWiki(mesaId, v.relacaoId))}
+                          onClick={async () => {
+                            const ok = await acao(apagarRelacaoWiki(mesaId, v.relacaoId));
+                            if (ok) setRelacoes?.((l) => l.filter((x) => x.id !== v.relacaoId));
+                          }}
                           aria-label={`Remover relação com ${outra.nome}`}
                           title="Remover (dos dois lados)"
                         >
@@ -77,7 +80,7 @@ export function Relacoes({ p }: { p: PaginaDTO }) {
 const OUTRA = -1;
 
 function NovaRelacao({ p, aoFechar }: { p: PaginaDTO; aoFechar: () => void }) {
-  const { mesaId, acesso, paginas, pagina, acao } = useWiki();
+  const { mesaId, acesso, paginas, pagina, acao, setRelacoes } = useWiki();
   const [tipo, setTipo] = useState(0);
   const [ida, setIda] = useState("");
   const [volta, setVolta] = useState("");
@@ -98,7 +101,14 @@ function NovaRelacao({ p, aoFechar }: { p: PaginaDTO; aoFechar: () => void }) {
         setEnviando(true);
         const r = await acao(criarRelacaoWiki(mesaId, { deId: p.id, paraId: alvo, ida: t.ida, volta: t.volta }));
         setEnviando(false);
-        if (r) aoFechar();
+        if (r) {
+          setRelacoes?.((l) =>
+            l.some((x) => x.id === r.id)
+              ? l
+              : [...l, { id: r.id, deId: p.id, paraId: alvo, ida: t.ida, volta: t.volta }],
+          );
+          aoFechar();
+        }
       }}
     >
       <div className="wv-nova-rel-linha">

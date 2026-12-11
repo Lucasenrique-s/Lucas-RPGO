@@ -488,7 +488,7 @@
 }
 .cad-fitas {
   position: absolute;
-  top: -4px;
+  top: -16px;
   left: calc(50% + 34px);
   z-index: 40;
   display: flex;
@@ -500,7 +500,7 @@
 }
 .cad-fita {
   width: 16px;
-  height: 52px;
+  height: 34px;
   padding: 0;
   border: none;
   background: linear-gradient(to right, #a8291c, #c9402f 50%, #a8291c);
@@ -509,7 +509,7 @@
   animation: cad-fita-cai 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .cad-fita:hover {
-  height: 62px;
+  height: 42px;
 }
 @keyframes cad-fita-cai {
   from {
@@ -517,10 +517,12 @@
   }
 }
 .cad-fitas-rotulo {
-  max-width: 190px;
-  margin-top: 10px;
-  padding: 1px 8px;
+  max-width: 240px;
+  margin-top: 2px;
+  padding: 1px 10px;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border: none;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.92);

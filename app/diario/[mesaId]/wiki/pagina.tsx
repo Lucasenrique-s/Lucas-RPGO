@@ -11,7 +11,7 @@ import { DescricaoRica } from "@/components/descricao-rica/descricao-rica";
 import { rotuloSessao } from "@/lib/diario-tipos";
 import type { PaginaDTO } from "@/lib/diario/paginas";
 import { podeApagar, podeEditar } from "@/lib/diario/visibilidade";
-import { apagarFichaDiario, revelarFichaDiario } from "../actions";
+import { apagarFichaDiario, publicarFichaDiario, revelarFichaDiario } from "../actions";
 import { AdicionarAoQuadro } from "../adicionar-ao-quadro";
 import { mudarCategoriaWiki, renomearPaginaWiki } from "./actions";
 import { NaLinha, QuemEdita } from "./caixas";
@@ -33,6 +33,7 @@ export function PaginaView({ p }: { p: PaginaDTO }) {
   const marcadas = new Set(dados.notasMarcadas[p.id] ?? []);
   const daMesa = notas.filter((n) => n.publica && (n.citam.includes(p.id) || marcadas.has(n.id)));
   const minhas = notas.filter((n) => n.autorId === acesso.userId && n.citam.includes(p.id)).length;
+  const temCamada = (dados.minhasCamadas ?? []).includes(p.id);
   const citadaPor = (dados.citadaPor[p.id] ?? []).filter((id) => id !== p.id);
   const cita = useMemo(
     () => Object.entries(dados.citadaPor).filter(([alvo, origens]) => alvo !== p.id && origens.includes(p.id)).map(([alvo]) => alvo),
@@ -73,6 +74,14 @@ export function PaginaView({ p }: { p: PaginaDTO }) {
               Revelar à mesa
             </button>
           )}
+        </div>
+      )}
+      {p.visibilidade === "publica" && acesso.narrador && p.autorId === acesso.userId && !p.doPersonagem && c.chave === "acontecimento" && (
+        <div className="wv-faixa-oculta">
+          <i className="fas fa-eye" /> Visível para toda a mesa na wiki e na linha do tempo.
+          <button type="button" className="wv-btn" onClick={() => void acao(publicarFichaDiario(mesaId, p.id, "oculta"))}>
+            Ocultar da mesa
+          </button>
         </div>
       )}
       {p.visibilidade === "privada" && (
@@ -150,7 +159,13 @@ export function PaginaView({ p }: { p: PaginaDTO }) {
           {p.visibilidade === "publica" && <QuemEdita p={p} />}
           <div className="wv-meu-caderno">
             <span className="wv-rotulo">No seu caderno</span>
-            <p>{minhas ? `Você tem ${minhas} ${minhas === 1 ? "anotação" : "anotações"} que citam ${p.nome}.` : `Você ainda não escreveu sobre ${p.nome}.`}</p>
+            <p>
+              {minhas
+                ? `Você tem ${minhas} ${minhas === 1 ? "anotação" : "anotações"} que citam ${p.nome}${temCamada ? " e notas pessoais (“o que eu sei”)" : ""}.`
+                : temCamada
+                  ? `Você tem notas pessoais (“o que eu sei”) sobre ${p.nome}.`
+                  : `Você ainda não escreveu sobre ${p.nome}.`}
+            </p>
             <Link href={`/diario/${mesaId}?pagina=${p.id}`} className="wv-btn-texto">
               <i className="fas fa-book" /> Abrir a minha página
             </Link>

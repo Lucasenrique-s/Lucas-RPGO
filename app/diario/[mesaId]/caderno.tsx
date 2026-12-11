@@ -575,7 +575,9 @@ export function Caderno({
         e.preventDefault();
         return escreverAgora();
       }
-      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]")) return;
+      const alvo = e.target as HTMLElement | null;
+      const emRange = alvo?.matches?.('input[type="range"]');
+      if (!emRange && alvo?.closest?.("input, textarea, select, [contenteditable=true]")) return;
       const aberto = nav.current.pos > 0;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         const dir = e.key === "ArrowRight" ? 1 : -1;

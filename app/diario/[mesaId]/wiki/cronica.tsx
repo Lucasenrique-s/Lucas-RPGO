@@ -32,7 +32,8 @@ import { EditorWiki } from "./texto";
 const COR_SOLTOS = "var(--text-sec)";
 
 export function Cronica() {
-  const { dados, paginas, categorias } = useWiki();
+  const { acesso, dados, paginas, categorias } = useWiki();
+  const emPrevia = acesso.userId === "__previa__";
   const { separador: sep, pedacos } = dados;
   const destaque = useSearchParams().get("item");
   const [arrumando, setArrumando] = useState(false);
@@ -68,9 +69,11 @@ export function Cronica() {
             <b>{i + 1}</b> {p.titulo}
           </a>
         ))}
-        <button type="button" className="wv-btn wv-btn--fino" aria-pressed={arrumando} onClick={() => setArrumando((v) => !v)}>
-          <i className="fas fa-arrows-up-down" /> {arrumando ? "Pronto" : "Arrumar a ordem"}
-        </button>
+        {!emPrevia && (
+          <button type="button" className="wv-btn wv-btn--fino" aria-pressed={arrumando} onClick={() => setArrumando((v) => !v)}>
+            <i className="fas fa-arrows-up-down" /> {arrumando ? "Pronto" : "Arrumar a ordem"}
+          </button>
+        )}
         <p className="wv-nota-lateral">A ordem é a da história, não a das sessões. Cada coisa fica onde a mesa a colocar.</p>
       </aside>
 
@@ -87,7 +90,7 @@ export function Cronica() {
           return (
             <section key={g.pedacoId ?? "soltos"} id={pedaco ? `pd-${pedaco.id}` : undefined} className="wv-pedaco" style={{ ["--cor" as string]: pedaco?.cor ?? COR_SOLTOS }}>
               {pedaco ? (
-                <CabecalhoPedaco pedaco={pedaco} indice={indice} total={pedacos.length} arrumando={arrumando} />
+                <CabecalhoPedaco pedaco={pedaco} indice={indice} total={pedacos.length} arrumando={!emPrevia && arrumando} />
               ) : (
                 pedacos.length > 0 && (
                   <header className="wv-pedaco-cab">
@@ -105,21 +108,23 @@ export function Cronica() {
                   pergunta={`Do que se trata ${sep.genero === "f" ? "esta" : "este"} ${sep.singular.toLocaleLowerCase("pt-BR")}?`}
                   convite={`Escrever o resumo ${sep.genero === "f" ? "desta" : "deste"} ${sep.singular.toLocaleLowerCase("pt-BR")}`}
                   classe="wv-resumo-pedaco"
+                  somenteLeitura={emPrevia}
                 />
               )}
 
-              <ItensDoPedaco pedacoId={g.pedacoId} itens={g.itens} arrumando={arrumando} />
+              <ItensDoPedaco pedacoId={g.pedacoId} itens={g.itens} arrumando={!emPrevia && arrumando} somenteLeitura={emPrevia} />
             </section>
           );
         })}
 
-        {criando ? (
-          <FormPedaco aoFechar={() => setCriando(false)} />
-        ) : (
-          <button type="button" className="wv-btn wv-novo-pedaco" onClick={() => setCriando(true)}>
-            <i className="fas fa-plus" /> {comArtigo(sep, "novo").replace(/^n/, "N")}
-          </button>
-        )}
+        {!emPrevia &&
+          (criando ? (
+            <FormPedaco aoFechar={() => setCriando(false)} />
+          ) : (
+            <button type="button" className="wv-btn wv-novo-pedaco" onClick={() => setCriando(true)}>
+              <i className="fas fa-plus" /> {comArtigo(sep, "novo").replace(/^n/, "N")}
+            </button>
+          ))}
       </div>
     </div>
   );
@@ -222,6 +227,7 @@ function Resumo({
   pergunta,
   convite,
   classe,
+  somenteLeitura = false,
 }: {
   alvo: "pedaco" | "sessao";
   id: string;
@@ -229,11 +235,12 @@ function Resumo({
   pergunta: string;
   convite: string;
   classe: string;
+  somenteLeitura?: boolean;
 }) {
   const { mesaId, nomeAutor, acao, rico } = useWiki();
   const [editando, setEditando] = useState(false);
 
-  if (editando)
+  if (editando && !somenteLeitura)
     return (
       <EditorWiki
         inicial={r.resumo}
@@ -250,7 +257,7 @@ function Resumo({
     );
 
   if (!r.resumo)
-    return (
+    return somenteLeitura ? null : (
       <button type="button" className="wv-vazio-btn" onClick={() => setEditando(true)}>
         <i className="fas fa-pen" /> {convite}
       </button>
@@ -264,9 +271,11 @@ function Resumo({
           {r.resumoPor ? nomeAutor(r.resumoPor) : "Alguém da mesa"}
           {r.resumoEm ? ` · ${new Date(r.resumoEm).toLocaleDateString("pt-BR")}` : ""}
         </span>
-        <button type="button" className="wv-btn-texto" onClick={() => setEditando(true)}>
-          <i className="fas fa-pen" /> editar
-        </button>
+        {!somenteLeitura && (
+          <button type="button" className="wv-btn-texto" onClick={() => setEditando(true)}>
+            <i className="fas fa-pen" /> editar
+          </button>
+        )}
       </div>
     </div>
   );
@@ -276,7 +285,7 @@ function Resumo({
 
 type Itens = ReturnType<typeof montarLinha>[number]["itens"];
 
-function ItensDoPedaco({ pedacoId, itens, arrumando }: { pedacoId: string | null; itens: Itens; arrumando: boolean }) {
+function ItensDoPedaco({ pedacoId, itens, arrumando, somenteLeitura = false }: { pedacoId: string | null; itens: Itens; arrumando: boolean; somenteLeitura?: boolean }) {
   const { mesaId, dados, pagina, acao } = useWiki();
   // Onde está aberto o formulário de acontecimento: no fim (null) ou depois de um item.
   const [novo, setNovo] = useState<{ depoisDeId: string | null } | null>(null);
@@ -294,7 +303,7 @@ function ItensDoPedaco({ pedacoId, itens, arrumando }: { pedacoId: string | null
           const movido: ItemMovido = { tipo: sessao ? "sessao" : "acontecimento", id: it.id };
           return (
             <li key={it.id} className="wv-item-wrap">
-              {sessao && <ItemSessao s={sessao} />}
+              {sessao && <ItemSessao s={sessao} somenteLeitura={somenteLeitura} />}
               {evento && <ItemAcontecimento p={evento} />}
               {arrumando && (
                 <div className="wv-arrumar">
@@ -316,15 +325,16 @@ function ItensDoPedaco({ pedacoId, itens, arrumando }: { pedacoId: string | null
         })}
       </ol>
 
-      {novo && novo.depoisDeId === null ? (
-        formulario
-      ) : (
-        <div className="wv-pedaco-acoes">
-          <button type="button" className="wv-btn wv-btn--fino" onClick={() => setNovo({ depoisDeId: null })}>
-            <i className="fas fa-bolt" /> Acontecimento
-          </button>
-        </div>
-      )}
+      {!somenteLeitura &&
+        (novo && novo.depoisDeId === null ? (
+          formulario
+        ) : (
+          <div className="wv-pedaco-acoes">
+            <button type="button" className="wv-btn wv-btn--fino" onClick={() => setNovo({ depoisDeId: null })}>
+              <i className="fas fa-bolt" /> Acontecimento
+            </button>
+          </div>
+        ))}
     </>
   );
 }
@@ -378,7 +388,7 @@ function NovoAcontecimento({ pedacoId, depoisDeId, aoFechar }: { pedacoId: strin
   );
 }
 
-function ItemSessao({ s }: { s: SessaoCronicaDTO }) {
+function ItemSessao({ s, somenteLeitura = false }: { s: SessaoCronicaDTO; somenteLeitura?: boolean }) {
   const { dados } = useWiki();
   const notas = dados.notas.filter((n) => n.publica && n.sessaoId === s.id);
   return (
@@ -400,6 +410,7 @@ function ItemSessao({ s }: { s: SessaoCronicaDTO }) {
             pergunta="O que aconteceu nesta sessão?"
             convite="Ninguém resumiu esta sessão ainda. Escrever"
             classe="wv-resumo"
+            somenteLeitura={somenteLeitura}
           />
         )}
         {notas.length > 0 && <NotasDaSessao notas={notas} />}

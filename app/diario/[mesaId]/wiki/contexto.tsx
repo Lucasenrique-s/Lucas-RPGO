@@ -18,6 +18,7 @@ export type Wiki = {
   categorias: CategoriaDTO[];
   paginas: PaginaDTO[];
   relacoes: RelacaoDTO[];
+  setRelacoes?: React.Dispatch<React.SetStateAction<RelacaoDTO[]>>;
   colecoes: ColecaoDTO[];
   notas: NotaCitanteDTO[];
   dados: DadosWiki;

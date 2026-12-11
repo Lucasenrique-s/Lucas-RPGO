@@ -65,6 +65,8 @@ export type DadosWiki = {
   notas: NotaCitanteDTO[];
   // Anotações marcadas à mão no sistema antigo (página → notas). Sai na etapa 7.
   notasMarcadas: Record<string, string[]>;
+  // Páginas onde o usuário atual tem camada pessoal ("O que eu sei").
+  minhasCamadas: string[];
   sessoes: SessaoCronicaDTO[];
   pedacos: PedacoDTO[];
   separador: Separador;
@@ -119,7 +121,7 @@ export async function carregarWiki(mesaId: string, userId: string): Promise<Dado
   await garantirCategorias(mesaId, totalCategorias);
 
   const filtroLeitura = acesso.narrador ? {} : { OR: [{ autorId: acesso.userId }, { visibilidade: "publica" }] };
-  const [mesa, cats, fichas, colecoes, sessoes, membros, cal, todasRelacoes, marcadas, pedacos, config, quadros] = await Promise.all([
+  const [mesa, cats, fichas, colecoes, sessoes, membros, cal, todasRelacoes, marcadas, pedacos, config, quadros, camadas] = await Promise.all([
     prisma.mesa.findUniqueOrThrow({ where: { id: mesaId }, select: { nome: true, userId: true } }),
     prisma.diarioCategoria.findMany({ where: { mesaId }, orderBy: [{ ordem: "asc" }, { criadoEm: "asc" }] }),
     prisma.diarioFicha.findMany({
@@ -141,6 +143,7 @@ export async function carregarWiki(mesaId: string, userId: string): Promise<Dado
     prisma.diarioConfig.findUnique({ where: { mesaId } }),
     // A lista de quadros não pode derrubar a wiki.
     carregarQuadros(mesaId, userId).catch(() => null),
+    prisma.diarioCamadaPessoal.findMany({ where: { userId: acesso.userId, ficha: { mesaId } }, select: { fichaId: true } }),
   ]);
 
   const chaveDe = new Map(cats.map((c) => [c.id, c.chave]));
@@ -236,6 +239,7 @@ export async function carregarWiki(mesaId: string, userId: string): Promise<Dado
       };
     }),
     notasMarcadas,
+    minhasCamadas: camadas.map((c) => c.fichaId),
     sessoes: sessoes.map((s) => ({
       id: s.id,
       numero: s.numero,

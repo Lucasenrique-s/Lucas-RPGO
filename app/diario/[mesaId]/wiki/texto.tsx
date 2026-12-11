@@ -88,6 +88,9 @@ export function TextoPagina({ p, editavel }: { p: PaginaDTO; editavel: boolean }
   const { mesaId, acao, rico } = useWiki();
   const [editando, setEditando] = useState(false);
   const [salvo, setSalvo] = useState<string | null>(null);
+  useEffect(() => {
+    setSalvo(null);
+  }, [p.resumo]);
   const atual = salvo ?? p.resumo;
 
   if (editando)

@@ -2062,6 +2062,10 @@ function Topo({ mesaId, quadro }: { mesaId: string; quadro: QuadroAbertoDTO }) {
   const campo = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    setNome(quadro.nome);
+  }, [quadro.nome]);
+
+  useEffect(() => {
     if (editando) campo.current?.select();
   }, [editando]);
 
@@ -2110,10 +2114,10 @@ function Topo({ mesaId, quadro }: { mesaId: string; quadro: QuadroAbertoDTO }) {
           />
         ) : p.renomear ? (
           <button type="button" className="qt-nome" onClick={() => setEditando(true)} title="Renomear">
-            {quadro.nome} <i className="fas fa-pen" aria-hidden />
+            {nome} <i className="fas fa-pen" aria-hidden />
           </button>
         ) : (
-          <h1 className="qt-nome qt-nome--fixo">{quadro.nome}</h1>
+          <h1 className="qt-nome qt-nome--fixo">{nome}</h1>
         )}
         <span className="qt-selos">
           {quadro.papel === "mesa" && (
