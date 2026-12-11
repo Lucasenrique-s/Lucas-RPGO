@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { TIPOS_FICHA, dataDaSessao, rotuloSessao } from "@/lib/diario-tipos";
-import type { RefNotaDTO, RefPaginaDTO, RefSessaoDTO, TipoCartao } from "@/lib/diario-quadro-tipos";
+import type { ColecaoResumoDTO, RefNotaDTO, RefPaginaDTO, RefSessaoDTO, TipoCartao } from "@/lib/diario-quadro-tipos";
 
 export type AbaGaveta = "paginas" | "notas" | "sessoes";
 
@@ -21,9 +21,15 @@ export function Gaveta({
   paginas,
   notas,
   sessoes,
+  colecoes = [],
+  sincronizado = false,
+  ehQuadroMesa = false,
   meuId,
   podeEditar,
   aoUsar,
+  aoTrazerVizinhos,
+  aoTrazerColecao,
+  aoAlternarSinc,
 }: {
   aberta: boolean;
   aba: AbaGaveta;
@@ -32,9 +38,15 @@ export function Gaveta({
   paginas: RefPaginaDTO[];
   notas: RefNotaDTO[];
   sessoes: RefSessaoDTO[];
+  colecoes?: ColecaoResumoDTO[];
+  sincronizado?: boolean;
+  ehQuadroMesa?: boolean;
   meuId: string;
   podeEditar: boolean;
   aoUsar: (item: ItemArrastado) => void;
+  aoTrazerVizinhos?: () => void;
+  aoTrazerColecao?: (paginaIds: string[]) => void;
+  aoAlternarSinc?: () => void;
 }) {
   const [busca, setBusca] = useState("");
   const q = norm(busca.trim());
@@ -89,6 +101,55 @@ export function Gaveta({
         onChange={(e) => setBusca(e.target.value)}
         tabIndex={aberta ? 0 : -1}
       />
+      {aba === "paginas" && podeEditar && (aoTrazerVizinhos || colecoes.length > 0 || (ehQuadroMesa && aoAlternarSinc)) && (
+        <div className="qg-wiki-acoes">
+          {aoTrazerVizinhos && (
+            <button
+              type="button"
+              className="qg-wiki-btn"
+              onClick={aoTrazerVizinhos}
+              title="Trazer páginas ligadas na wiki que faltam no quadro"
+              tabIndex={aberta ? 0 : -1}
+            >
+              <i className="fas fa-diagram-project" /> Vizinhos
+            </button>
+          )}
+          {ehQuadroMesa && aoAlternarSinc && (
+            <button
+              type="button"
+              className={`qg-wiki-btn${sincronizado ? " qg-wiki-btn--on" : ""}`}
+              onClick={aoAlternarSinc}
+              aria-pressed={sincronizado}
+              title={sincronizado ? "Sincronizando fatos da wiki automaticamente" : "Sincronizar fatos com a wiki"}
+              tabIndex={aberta ? 0 : -1}
+            >
+              <i className="fas fa-arrows-rotate" /> {sincronizado ? "Wiki sinc." : "Sincronizar"}
+            </button>
+          )}
+          {colecoes.length > 0 && aoTrazerColecao && (
+            <select
+              className="qg-wiki-select"
+              aria-label="Trazer coleção da wiki"
+              defaultValue=""
+              tabIndex={aberta ? 0 : -1}
+              onChange={(e) => {
+                const col = colecoes.find((c) => c.id === e.target.value);
+                if (col) aoTrazerColecao(col.paginaIds);
+                e.currentTarget.value = "";
+              }}
+            >
+              <option value="" disabled>
+                + Coleção da wiki
+              </option>
+              {colecoes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.nome} ({c.paginaIds.length})
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
       {podeEditar && <p className="qg-dica">Arraste para o quadro ou clique para pregar no centro.</p>}
       <div className="qg-lista">
         {aba === "paginas" &&

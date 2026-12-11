@@ -76,7 +76,15 @@ export type NotaWikiDTO = {
 };
 
 // Uma versão antiga de uma página pública (o estado de antes de uma edição).
-export type VersaoFichaDTO = { id: string; editorId: string; nome: string; resumo: string; criadaEm: string };
+export type VersaoFichaDTO = {
+  id: string;
+  editorId: string;
+  nome: string;
+  resumo: string;
+  criadaEm: string;
+  // A ficha daquela versão (nulo nas versões de antes do diário v3).
+  ficha: { categoriaId: string | null; valores: Record<string, string | number | string[]>; extras: [string, string][] } | null;
+};
 
 export type NotaDiarioDTO = {
   id: string;

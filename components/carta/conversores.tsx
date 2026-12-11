@@ -181,7 +181,12 @@ function usosInfo(u: { usos?: number | null; usosAtual?: number | null; recarga?
 const corpo = (texto: string | null, rico?: ContextoRico) => <DescricaoRica texto={texto} contexto={rico} />;
 
 // `rico`: contexto dos chips da descrição (efeitos e duração da própria ação, CD da ficha).
-export function cartaDeAcao(a: AcaoCarta, ctx: ContextoCartas, rico?: ContextoRico): ModeloCarta {
+export function cartaDeAcao(
+  a: AcaoCarta,
+  ctx: ContextoCartas,
+  rico?: ContextoRico,
+  calculado?: { acerto?: number | null; cd?: number | null },
+): ModeloCarta {
   const t = TIPO_ACAO[a.tipo] ?? TIPO_ACAO.padrao;
   const { custo, extras } = custos(a, ctx);
   const usos = usosInfo(a);
@@ -196,10 +201,17 @@ export function cartaDeAcao(a: AcaoCarta, ctx: ContextoCartas, rico?: ContextoRi
     (hab ? { ...iconeDaOrigem(hab.origem), titulo: hab.nome } : null) ??
     (item ? iconeDoItem(item) : null) ?? { classe: t.icone, titulo: t.faixa };
 
+  const fmtAcerto = (n: number) => (n >= 0 ? `+${n}` : String(n));
+  const salvValor = a.atributoSalv
+    ? calculado?.cd != null
+      ? `${sigla(a.atributoSalv)} · CD ${calculado.cd}`
+      : sigla(a.atributoSalv)
+    : null;
   const info = [
+    ...(calculado?.acerto != null ? [{ rotulo: "Acerto", valor: fmtAcerto(calculado.acerto) }] : []),
     ...(a.alcance ? [{ rotulo: "Alcance", valor: a.alcance }] : []),
     ...(a.dano ? [{ rotulo: "Dano", valor: [a.dano, a.tipoDano].filter(Boolean).join(" ") }] : []),
-    ...(a.atributoSalv ? [{ rotulo: "Salv.", valor: sigla(a.atributoSalv) }] : []),
+    ...(salvValor ? [{ rotulo: "Salv.", valor: salvValor }] : calculado?.cd != null ? [{ rotulo: "CD", valor: String(calculado.cd) }] : []),
     ...extras,
     ...usos.info,
   ];
@@ -245,6 +257,7 @@ export function cartaDeHabilidade(h: HabilidadeCarta, ctx: ContextoCartas, rico?
     rodape: [ctx.personagem, h.tags].filter(Boolean).join(" · "),
     raridade: h.origem === "haki" || h.origem === "akumaNoMi" ? "raro" : "comum",
     gasta: usos.gasta,
+    ativa: h.ligada ? "LIGADA" : undefined,
   };
 }
 
@@ -274,5 +287,6 @@ export function cartaDeItem(i: ItemCarta, ctx: ContextoCartas): ModeloCarta {
     corpo: i.descricao ? corpo(i.descricao) : <p className="carta-vazia">Sem descrição.</p>,
     rodape: ctx.personagem,
     raridade: i.tipo === "arma" && i.equipado ? "raro" : "comum",
+    ativa: i.equipado ? "EQUIPADO" : undefined,
   };
 }

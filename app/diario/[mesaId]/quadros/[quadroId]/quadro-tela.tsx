@@ -35,18 +35,30 @@ import {
   type FundoQuadro,
   type LigacaoDTO,
   type MudancasQuadroDTO,
+  type StatusTeoria,
   type TipoCartao,
 } from "@/lib/diario-quadro-tipos";
+import { alternarVotoLocal, encontrarCartaoDaPagina, indicePaginasNoQuadro, type ValorVoto } from "@/lib/diario/quadro-cartoes";
+import { descendentes, paisDosGrupos, type Caixa } from "@/lib/diario/grupos";
+import { alfinetesDoMapa, geometriaFundoLegado, mapaSobPonto } from "@/lib/diario/quadro-mapas";
+import { cartaoPassaFiltros, corMinimapaPorTipo, extensaoDias, pontasSoltas, type FiltrosQuadro } from "@/lib/diario/quadro-modos";
+import { vizinhosFaltantes } from "@/lib/diario/quadro-sinc";
+import { exportarQuadroPDF, exportarQuadroPNG } from "./quadro-exportar";
 import type { QuadroAbertoDTO } from "@/lib/diario-quadros";
 import { BotaoVoltar } from "@/components/botao-voltar";
+import { ThemeButton } from "@/components/temas/theme-button";
 import {
+  alternarSincronizarQuadro,
+  alternarVotoCartaoQuadro,
   apagarCartoesQuadro,
   apagarLigacaoQuadro,
   atualizarCartoesQuadro,
+  atualizarFatoQuadro,
   atualizarLigacaoQuadro,
   criarCartoesQuadro,
   criarLigacaoQuadro,
   lerMudancasQuadro,
+  promoverLigacaoParaFatoQuadro,
   restaurarCartoesQuadro,
   type DadosLigacao,
   type MudancaCartao,
@@ -55,7 +67,7 @@ import {
 import { definirFundoQuadro, renomearQuadroDiario } from "../../quadros-actions";
 import { avisar, enviarImagem } from "../../diario-partes";
 import { QuadroContexto, type ArestaLigacao, type CtxQuadro, type FormatoTexto, type NoCartao } from "./quadro-contexto";
-import { ImagemNo, MapaNo, MolduraNo, NotaNo, PaginaNo, PostitNo, SessaoNo, TextoSoltoNo } from "./quadro-nos";
+import { ImagemNo, MapaNo, MolduraNo, NotaNo, PaginaNo, PostitNo, SessaoNo, TeoriaNo, TextoSoltoNo } from "./quadro-nos";
 import { BarbanteAresta } from "./quadro-aresta";
 import { Gaveta, TIPO_ARRASTE, type AbaGaveta, type ItemArrastado } from "./quadro-gaveta";
 import { BuscaPagina } from "./quadro-busca";
@@ -76,6 +88,7 @@ const TIPOS_NO: NodeTypes = {
   imagem: ImagemNo,
   moldura: MolduraNo,
   texto: TextoSoltoNo,
+  teoria: TeoriaNo,
   mapa: MapaNo,
 };
 const TIPOS_ARESTA: EdgeTypes = { barbante: BarbanteAresta };
@@ -96,8 +109,8 @@ const noDe = (c: CartaoDTO, podeEditar: boolean): NoCartao => ({
   position: { x: c.x, y: c.y },
   // Tamanho por estilo (não por width/height): assim o React Flow mede o nó e acha as alças, que o barbante precisa.
   style: { width: c.largura, height: c.altura },
-  // A moldura fica atrás de tudo (inclusive do barbante).
-  zIndex: c.tipo === "moldura" ? -1 : undefined,
+  // Mapa fica atrás de moldura, que fica atrás dos outros cartões.
+  zIndex: c.tipo === "mapa" ? -2 : c.tipo === "moldura" ? -1 : undefined,
   // Oculto (só o narrador vê): contorno tracejado e cadeado.
   className: c.oculto ? "qn-oculto" : undefined,
   draggable: podeEditar,
@@ -137,11 +150,20 @@ function comMudanca(n: NoCartao, m: MudancaCartao): NoCartao {
   if (m.alinhamento !== undefined) campos.alinhamento = m.alinhamento;
   if (m.corTexto !== undefined) campos.corTexto = m.corTexto;
   if (m.negrito !== undefined) campos.negrito = m.negrito;
+  if (m.italico !== undefined) campos.italico = m.italico;
+  if (m.status !== undefined) campos.status = m.status;
+  if (m.paiId !== undefined) campos.paiId = m.paiId;
+  if (m.tipo !== undefined) campos.tipo = m.tipo;
   if (m.oculto !== undefined) {
     campos.oculto = m.oculto;
     campos.reveladoSessaoId = m.reveladoSessaoId ?? null;
   }
-  let no: NoCartao = { ...n, className: campos.oculto === undefined ? n.className : campos.oculto ? "qn-oculto" : undefined, data: { cartao: { ...n.data.cartao, ...campos } } };
+  let no: NoCartao = {
+    ...n,
+    ...(m.tipo !== undefined ? { type: m.tipo, zIndex: m.tipo === "mapa" ? -2 : undefined } : {}),
+    className: campos.oculto === undefined ? n.className : campos.oculto ? "qn-oculto" : undefined,
+    data: { cartao: { ...n.data.cartao, ...campos } },
+  };
   if (m.x !== undefined || m.y !== undefined) no = { ...no, position: { x: m.x ?? n.position.x, y: m.y ?? n.position.y } };
   if (m.largura !== undefined || m.altura !== undefined) {
     const r = rectDe(n);
@@ -169,6 +191,10 @@ function inversoDe(m: MudancaCartao, n: NoCartao): MudancaCartao {
   if (m.alinhamento !== undefined) inv.alinhamento = c.alinhamento;
   if (m.corTexto !== undefined) inv.corTexto = c.corTexto;
   if (m.negrito !== undefined) inv.negrito = c.negrito;
+  if (m.italico !== undefined) inv.italico = c.italico;
+  if (m.status !== undefined) inv.status = c.status;
+  if (m.paiId !== undefined) inv.paiId = c.paiId;
+  if (m.tipo !== undefined && (c.tipo === "imagem" || c.tipo === "mapa")) inv.tipo = c.tipo;
   if (m.oculto !== undefined) {
     inv.oculto = c.oculto;
     inv.reveladoSessaoId = c.reveladoSessaoId;
@@ -223,6 +249,8 @@ const ROTULO_TIPO: Record<TipoCartao, string> = {
   imagem: "Imagem",
   moldura: "Moldura",
   texto: "Texto",
+  teoria: "Teoria",
+  mapa: "Mapa",
 };
 
 // Tamanho do alfinete (a ponta é a base do nó).
@@ -269,10 +297,21 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
   const [focoB, setFocoB] = useState<string | null>(null);
   const [camada, setCamada] = useState<number | null>(null);
   const [porAutor, setPorAutor] = useState(false);
+  const [pontasSoltasAtivo, setPontasSoltasAtivo] = useState(false);
+  const [filtros, setFiltros] = useState<FiltrosQuadro>(() => ({ tipos: new Set(), diaMin: null, diaMax: null }));
   const [termo, setTermo] = useState("");
   const [menu, setMenu] = useState<MenuAlvo | null>(null);
   const [fundo, setFundo] = useState<FundoQuadro>(quadro.fundo);
   const [enviandoMapa, setEnviandoMapa] = useState(false);
+  const [sincronizado, setSincronizado] = useState(conteudo.sincronizar);
+  const [fatos, setFatos] = useState(conteudo.fatos);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
+  const notificar = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2800);
+  }, []);
   const area = useRef<HTMLDivElement>(null);
   const arquivo = useRef<HTMLInputElement>(null);
 
@@ -282,6 +321,7 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
     notas: new Map(conteudo.notas.map((n) => [n.id, n])),
     sessoes: new Map(conteudo.sessoes.map((x) => [x.id, x])),
   }));
+  const categorias = useMemo(() => new Map(conteudo.categorias.map((c) => [c.id, c])), [conteudo.categorias]);
   const { paginas, notas, sessoes } = refs;
 
   useEffect(() => {
@@ -433,8 +473,16 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
         setRefs((r) => ({ paginas: uniaoPorId(r.paginas, m.paginas), notas: uniaoPorId(r.notas, m.notas), sessoes: uniaoPorId(r.sessoes, m.sessoes) }));
       }
       setFundo((f) => (f?.url === m.fundo?.url && f?.largura === m.fundo?.largura && f?.altura === m.fundo?.altura ? f : m.fundo));
+      if (m.sincronizar !== undefined) setSincronizado(m.sincronizar);
       const limite = Date.now() - 2500;
       const recente = (id: string) => (recentes.current.get(id) ?? 0) > limite;
+      if (m.fatos !== undefined) {
+        const fatosRemotos = m.fatos;
+        setFatos((atuais) => {
+          const locaisRecentes = new Map(atuais.filter((f) => recente(`fato:${f.relacaoId}`)).map((f) => [f.relacaoId, f]));
+          return fatosRemotos.map((f) => locaisRecentes.get(f.relacaoId) ?? f);
+        });
+      }
       const novos = m.cartoes.filter((c) => !recente(c.id));
       const sumiram = new Set(m.removidos.filter((id) => !recente(id)));
       if (novos.length + sumiram.size > 0) {
@@ -569,13 +617,18 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
         largura,
         altura,
         z: 0,
-        cor: tipo === "postit" ? ultimaCor : "cinza",
+        cor: tipo === "postit" ? ultimaCor : tipo === "teoria" ? "roxo" : "cinza",
         texto: "",
         // Título e texto solto nascem em negrito; a legenda da imagem, centralizada.
         fonte: null,
         alinhamento: tipo === "imagem" ? "centro" : "esquerda",
         corTexto: "padrao",
         negrito: tipo === "texto" || tipo === "moldura",
+        italico: false,
+        status: tipo === "teoria" ? "aberta" : null,
+        paiId: null,
+        dia: null,
+        ...(tipo === "teoria" ? { votos: { saldo: 0, positivos: 0, negativos: 0, meuVoto: 0 as const } } : {}),
         refId: null,
         url: null,
         autorId: meuId,
@@ -602,6 +655,10 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
     alinhamento: c.alinhamento,
     corTexto: c.corTexto,
     negrito: c.negrito,
+    italico: c.italico,
+    status: c.status,
+    paiId: c.paiId,
+    dia: c.dia,
     refId: c.refId,
     url: c.url,
     formato: c.formato,
@@ -617,7 +674,23 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
       setCamada(null);
       incluirLocal(cs, ligacoes, true);
       enfileirar(() => criarCartoesQuadro(mesaId, quadro.id, cs.map(paraNovo)));
-      for (const l of ligacoes) enfileirar(() => criarLigacaoQuadro(mesaId, quadro.id, l.id, l.deId, l.paraId, { rotulo: l.rotulo, cor: l.cor, traco: l.traco, seta: l.seta }));
+      for (const l of ligacoes)
+        enfileirar(() =>
+          criarLigacaoQuadro(mesaId, quadro.id, l.id, l.deId, l.paraId, {
+            rotulo: l.rotulo,
+            cor: l.cor,
+            traco: l.traco,
+            seta: l.seta,
+            tipo: l.tipo,
+            status: l.status,
+            direcao: l.direcao,
+            volta: l.volta,
+            pontoDe: l.pontoDe,
+            pontoPara: l.pontoPara,
+            rotuloDx: l.rotuloDx,
+            rotuloDy: l.rotuloDy,
+          }),
+        );
       const snap: Snapshot = { cartoes: cs, ligacoes };
       registrar({ desfazer: () => excluirLocal(cs.map((c) => c.id)), refazer: () => restaurarLocal(snap) });
     },
@@ -625,7 +698,7 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
   );
 
   const criarTexto = useCallback(
-    (tipo: "postit" | "moldura" | "texto", onde: { x: number; y: number } | null = null) => {
+    (tipo: "postit" | "moldura" | "texto" | "teoria", onde: { x: number; y: number } | null = null) => {
       const c = novo(tipo, onde);
       adicionar([c]);
       setEditando(c.id);
@@ -635,11 +708,28 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
 
   const criarReferencia = useCallback(
     (item: ItemArrastado, onde: { x: number; y: number } | null = null) => {
+      if (item.tipo === "pagina") {
+        const existente = encontrarCartaoDaPagina(
+          rf.getNodes().map((n) => n.data.cartao),
+          item.refId,
+        );
+        if (existente) {
+          const n = rf.getNode(existente);
+          if (n) {
+            setCamada(null);
+            setNos((ns) => ns.map((x) => (x.selected === (x.id === existente) ? x : { ...x, selected: x.id === existente })));
+            const r = rectDe(n);
+            void rf.setCenter(r.x + r.largura / 2, r.y + r.altura / 2, { zoom: Math.max(rf.getZoom(), 0.9), duration: 400 });
+          }
+          notificar("Esta página já está no quadro.");
+          return;
+        }
+      }
       // Num quadro com mapa, página de Local já nasce como alfinete.
-      const pino = fundo && item.tipo === "pagina" && paginas.get(item.refId)?.tipo === "local";
+      const pino = (fundo || nos.some((n) => n.type === "mapa")) && item.tipo === "pagina" && paginas.get(item.refId)?.tipo === "local";
       adicionar([novo(item.tipo, onde, { refId: item.refId, ...(pino ? { formato: "alfinete" as const, ...PINO } : {}) })]);
     },
-    [novo, adicionar, fundo, paginas],
+    [novo, adicionar, fundo, nos, paginas, rf, notificar],
   );
 
   const criarImagemPorUrl = useCallback(
@@ -721,6 +811,32 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
 
   const formatar = useCallback((ids: string[], f: FormatoTexto) => editarCartoes(ids.map((id) => ({ id, ...f }))), [editarCartoes]);
 
+  const mudarStatusTeoria = useCallback(
+    (id: string, status: StatusTeoria) => editarCartoes([{ id, status }]),
+    [editarCartoes],
+  );
+
+  const votarTeoria = useCallback(
+    (id: string, valor: ValorVoto) => {
+      if (!podeEditar) return;
+      setNos((ns) =>
+        ns.map((n) => {
+          if (n.id !== id) return n;
+          return { ...n, data: { cartao: { ...n.data.cartao, votos: alternarVotoLocal(n.data.cartao.votos, valor) } } };
+        }),
+      );
+      enfileirar(async () => {
+        const res = await alternarVotoCartaoQuadro(mesaId, quadro.id, id, valor);
+        if (res.ok && res.votos) {
+          const votos = res.votos;
+          setNos((ns) => ns.map((n) => (n.id === id ? { ...n, data: { cartao: { ...n.data.cartao, votos } } } : n)));
+        }
+        return res;
+      });
+    },
+    [podeEditar, enfileirar, mesaId, quadro.id],
+  );
+
   const tirarSnapshot = useCallback(
     (ids: string[]): Snapshot => {
       const s = new Set(ids);
@@ -791,7 +907,26 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
   const novaLigacao = useCallback(
     (de: string, para: string) => {
       if (!podeEditar || de === para) return;
-      const l: LigacaoDTO = { id: crypto.randomUUID(), deId: de, paraId: para, rotulo: "", cor: "cinza", traco: "continuo", seta: false, autorId: meuId, oculto: false, reveladoSessaoId: null };
+      const l: LigacaoDTO = {
+        id: crypto.randomUUID(),
+        deId: de,
+        paraId: para,
+        rotulo: "",
+        cor: "cinza",
+        traco: "continuo",
+        seta: false,
+        tipo: "livre",
+        status: null,
+        direcao: "nenhuma",
+        volta: null,
+        pontoDe: null,
+        pontoPara: null,
+        rotuloDx: 0,
+        rotuloDy: 0,
+        autorId: meuId,
+        oculto: false,
+        reveladoSessaoId: null,
+      };
       // Já nasce selecionada: a barra de edição abre pra dar rótulo e cor.
       marcar([l.id]);
       setNos((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
@@ -826,6 +961,36 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
 
   const atualizarLigacao = useCallback(
     (id: string, dados: DadosLigacao) => {
+      if (id.startsWith("fato:")) {
+        const relacaoId = id.slice(5);
+        marcar([id]);
+        setFatos((fs) =>
+          fs.map((f) =>
+            f.relacaoId === relacaoId
+              ? {
+                  ...f,
+                  ...(dados.pontoDe !== undefined ? { pontoDe: dados.pontoDe } : {}),
+                  ...(dados.pontoPara !== undefined ? { pontoPara: dados.pontoPara } : {}),
+                  ...(dados.direcao !== undefined ? { direcao: dados.direcao } : {}),
+                  ...(dados.cor !== undefined ? { cor: dados.cor } : {}),
+                  ...(dados.rotuloDx !== undefined ? { rotuloDx: dados.rotuloDx } : {}),
+                  ...(dados.rotuloDy !== undefined ? { rotuloDy: dados.rotuloDy } : {}),
+                }
+              : f,
+          ),
+        );
+        enfileirar(() =>
+          atualizarFatoQuadro(mesaId, quadro.id, relacaoId, {
+            pontoDe: dados.pontoDe,
+            pontoPara: dados.pontoPara,
+            direcao: dados.direcao,
+            cor: dados.cor,
+            rotuloDx: dados.rotuloDx,
+            rotuloDy: dados.rotuloDy,
+          }),
+        );
+        return;
+      }
       const atual = rf.getEdge(id)?.data?.ligacao;
       if (!atual) return;
       const antes: DadosLigacao = {};
@@ -833,6 +998,17 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
       if (dados.cor !== undefined) antes.cor = atual.cor;
       if (dados.traco !== undefined) antes.traco = atual.traco;
       if (dados.seta !== undefined) antes.seta = atual.seta;
+      if (dados.tipo !== undefined) antes.tipo = atual.tipo;
+      if (dados.status !== undefined) antes.status = atual.status;
+      if (dados.direcao !== undefined) {
+        antes.direcao = atual.direcao;
+        antes.seta = atual.seta;
+      }
+      if (dados.volta !== undefined) antes.volta = atual.volta;
+      if (dados.pontoDe !== undefined) antes.pontoDe = atual.pontoDe;
+      if (dados.pontoPara !== undefined) antes.pontoPara = atual.pontoPara;
+      if (dados.rotuloDx !== undefined) antes.rotuloDx = atual.rotuloDx;
+      if (dados.rotuloDy !== undefined) antes.rotuloDy = atual.rotuloDy;
       if (dados.oculto !== undefined) {
         antes.oculto = atual.oculto;
         antes.reveladoSessaoId = atual.reveladoSessaoId;
@@ -850,13 +1026,126 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
 
   const apagarLigacao = useCallback(
     (id: string) => {
+      if (id.startsWith("fato:")) {
+        const relacaoId = id.slice(5);
+        marcar([id]);
+        setFatos((fs) => fs.filter((f) => f.relacaoId !== relacaoId));
+        enfileirar(() => atualizarFatoQuadro(mesaId, quadro.id, relacaoId, { escondido: true }));
+        return;
+      }
       const l = rf.getEdge(id)?.data?.ligacao;
       if (!l) return;
       excluirLigacaoLocal(id);
       registrar({ desfazer: () => restaurarLigacaoLocal(l), refazer: () => excluirLigacaoLocal(id) });
     },
-    [rf, excluirLigacaoLocal, restaurarLigacaoLocal, registrar],
+    [rf, excluirLigacaoLocal, restaurarLigacaoLocal, registrar, enfileirar, mesaId, quadro.id],
   );
+
+  const ehFatoWiki = useCallback((id: string) => id.startsWith("fato:"), []);
+
+  const podePromoverParaFato = useCallback(
+    (deId: string, paraId: string) => {
+      const nDe = rf.getNode(deId)?.data.cartao;
+      const nPara = rf.getNode(paraId)?.data.cartao;
+      return nDe?.tipo === "pagina" && nPara?.tipo === "pagina" && !!nDe.refId && !!nPara.refId;
+    },
+    [rf],
+  );
+
+  const promoverParaFato = useCallback(
+    (id: string) => {
+      if (!podeEditar || id.startsWith("fato:")) return;
+      const atual = rf.getEdge(id)?.data?.ligacao;
+      if (!atual) return;
+      if (!sincronizado) {
+        aplicarLigacao(id, { tipo: "fato" });
+      } else {
+        setArestas((es) => es.filter((e) => e.id !== id));
+      }
+      enfileirar(async () => {
+        const res = await promoverLigacaoParaFatoQuadro(mesaId, quadro.id, id);
+        if (res.ok && res.sincronizado) {
+          const nDe = rf.getNode(atual.deId)?.data.cartao;
+          const nPara = rf.getNode(atual.paraId)?.data.cartao;
+          if (nDe?.refId && nPara?.refId) {
+            setFatos((fs) => [
+              ...fs.filter((f) => f.relacaoId !== res.relacaoId),
+              {
+                relacaoId: res.relacaoId,
+                dePaginaId: nDe.refId!,
+                paraPaginaId: nPara.refId!,
+                verbo: atual.rotulo,
+                volta: atual.volta,
+                pontoDe: atual.pontoDe,
+                pontoPara: atual.pontoPara,
+                direcao: atual.direcao,
+                cor: atual.cor,
+                rotuloDx: atual.rotuloDx,
+                rotuloDy: atual.rotuloDy,
+                escondido: false,
+              },
+            ]);
+          }
+          notificar("Fato registrado e sincronizado com a wiki.");
+        } else if (res.ok) {
+          notificar("Ligação marcada como fato na wiki.");
+        }
+        return res;
+      });
+    },
+    [podeEditar, rf, sincronizado, aplicarLigacao, enfileirar, mesaId, quadro.id, notificar],
+  );
+
+  const alternarSinc = useCallback(() => {
+    if (!podeEditar || quadro.tipo !== "mesa") return;
+    const proximo = !sincronizado;
+    let enviarLocais = false;
+    if (proximo) {
+      const qtdLocais = arestas.filter((e) => e.data?.ligacao.tipo === "fato").length;
+      if (qtdLocais > 0) {
+        enviarLocais = window.confirm(
+          `Este quadro tem ${qtdLocais} ${qtdLocais === 1 ? "fato local" : "fatos locais"}. Deseja enviar para a wiki (juntando os iguais)?`,
+        );
+      }
+    }
+    setSincronizado(proximo);
+    enfileirar(() => alternarSincronizarQuadro(mesaId, quadro.id, proximo, enviarLocais));
+  }, [podeEditar, quadro.tipo, quadro.id, sincronizado, arestas, enfileirar, mesaId]);
+
+  const trazerPaginasFaltantes = useCallback(
+    (idsDesejados: string[]) => {
+      if (!podeEditar || idsDesejados.length === 0) return;
+      const existentes = indicePaginasNoQuadro(nos.map((n) => n.data.cartao));
+      const faltam = idsDesejados.filter((id) => !existentes.has(id) && paginas.has(id));
+      if (faltam.length === 0) {
+        notificar("Todas essas páginas já estão no quadro.");
+        return;
+      }
+      const ocupados = nos.map(rectDe);
+      const base = centro();
+      const novos: CartaoDTO[] = [];
+      for (const refId of faltam) {
+        const pos = acharLugarLivre(
+          { x: base.x - TAMANHO_PADRAO.pagina.largura / 2, y: base.y - TAMANHO_PADRAO.pagina.altura / 2, ...TAMANHO_PADRAO.pagina },
+          [...ocupados, ...novos],
+        );
+        const c = novo("pagina", pos, { refId });
+        novos.push(c);
+      }
+      adicionar(novos);
+      notificar(`${novos.length} ${novos.length === 1 ? "página trazida" : "páginas trazidas"} para o quadro.`);
+    },
+    [podeEditar, nos, paginas, centro, novo, adicionar, notificar],
+  );
+
+  const trazerVizinhos = useCallback(() => {
+    const paginasNoQuadro = new Set(nos.filter((n) => n.data.cartao.tipo === "pagina" && n.data.cartao.refId).map((n) => n.data.cartao.refId as string));
+    const selecionadas = new Set(
+      nos.filter((n) => n.selected && n.data.cartao.tipo === "pagina" && n.data.cartao.refId).map((n) => n.data.cartao.refId as string),
+    );
+    const faltam = vizinhosFaltantes(paginasNoQuadro, conteudo.relacoes, selecionadas.size > 0 ? selecionadas : undefined);
+    trazerPaginasFaltantes(faltam);
+  }, [nos, conteudo.relacoes, trazerPaginasFaltantes]);
 
   const selecionarLigacao = useCallback((id: string) => {
     setNos((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
@@ -870,15 +1159,33 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
     (_: unknown, node: NoCartao, arrastados: NoCartao[]) => {
       const antes: MudancaCartao[] = arrastados.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y }));
       const base = { x: node.position.x, y: node.position.y };
-      if (node.type !== "moldura") {
+      const ids = new Set(arrastados.map((n) => n.id));
+      const todos = rf.getNodes();
+      let extraIds: string[] = [];
+
+      if (node.type === "moldura") {
+        const caixas: Caixa[] = todos
+          .filter((n) => n.type !== "mapa")
+          .map((n) => {
+            const r = rectDe(n);
+            return { id: n.id, x: r.x, y: r.y, w: r.largura, h: r.altura, moldura: n.type === "moldura" };
+          });
+        const pais = paisDosGrupos(caixas);
+        extraIds = descendentes(node.id, pais).filter((id) => !ids.has(id));
+      } else if (node.type === "mapa") {
+        extraIds = alfinetesDoMapa(
+          node.id,
+          todos.map((n) => n.data.cartao),
+        ).filter((id) => !ids.has(id));
+      }
+
+      if (extraIds.length === 0) {
         arrasto.current = { base, extras: [], antes };
         return;
       }
-      const ids = new Set(arrastados.map((n) => n.id));
-      const m = rectDe(node);
-      const extras = rf
-        .getNodes()
-        .filter((n) => !ids.has(n.id) && n.type !== "moldura" && n.type !== "mapa" && dentroDaMoldura(m, rectDe(n)))
+      const extraSet = new Set(extraIds);
+      const extras = todos
+        .filter((n) => extraSet.has(n.id))
         .map((n) => ({ id: n.id, x: n.position.x, y: n.position.y }));
       arrasto.current = { base, extras, antes: [...antes, ...extras.map((x): MudancaCartao => ({ id: x.id, x: x.x, y: x.y }))] };
     },
@@ -890,7 +1197,7 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
       const a = arrasto.current;
       if (!a) return;
       const itens: ArrastoRemoto = arrastados.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y }));
-      if (node.type === "moldura" && a.extras.length > 0) {
+      if ((node.type === "moldura" || node.type === "mapa") && a.extras.length > 0) {
         const dx = node.position.x - a.base.x;
         const dy = node.position.y - a.base.y;
         const porId = new Map(a.extras.map((x) => [x.id, x]));
@@ -912,18 +1219,32 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
       const a = arrasto.current;
       arrasto.current = null;
       const m: MudancaCartao[] = arrastados.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y }));
-      if (a && node.type === "moldura") {
+      if (a && (node.type === "moldura" || node.type === "mapa")) {
         const dx = node.position.x - a.base.x;
         const dy = node.position.y - a.base.y;
         for (const x of a.extras) m.push({ id: x.id, x: x.x + dx, y: x.y + dy });
       }
+      // Se soltou um alfinete sobre (ou fora de) um cartão de mapa, atualiza paiId.
+      if (node.data.cartao.formato === "alfinete") {
+        const mapas = rf
+          .getNodes()
+          .filter((n) => n.type === "mapa")
+          .map((n) => ({ id: n.id, ...rectDe(n), z: n.data.cartao.z }));
+        const novoPai = mapaSobPonto({ x: node.position.x + PINO.largura / 2, y: node.position.y + PINO.altura }, mapas);
+        if (novoPai !== node.data.cartao.paiId) {
+          const item = m.find((x) => x.id === node.id);
+          if (item) item.paiId = novoPai;
+          const antesItem = a?.antes.find((x) => x.id === node.id);
+          if (antesItem) antesItem.paiId = node.data.cartao.paiId;
+        }
+      }
       // Clicou sem mover: nada a salvar nem a desfazer.
-      if (a && m.every((x) => a.antes.some((o) => o.id === x.id && o.x === x.x && o.y === x.y))) return;
+      if (a && m.every((x) => a.antes.some((o) => o.id === x.id && o.x === x.x && o.y === x.y && o.paiId === x.paiId))) return;
       marcar(m.map((x) => x.id));
       persistirMudancas(m);
       if (a) registrar({ desfazer: () => aplicarCartoes(a.antes), refazer: () => aplicarCartoes(m) });
     },
-    [marcar, persistirMudancas, registrar, aplicarCartoes],
+    [rf, marcar, persistirMudancas, registrar, aplicarCartoes],
   );
 
   const onNodesChange = useCallback((c: NodeChange<NoCartao>[]) => setNos((ns) => applyNodeChanges(c, ns)), []);
@@ -1134,6 +1455,58 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
     return { nos: g.nos, ligacoes: g.ligacoes, tipo: "grupo", passos: 0 };
   }, [investigando, focoA, focoB, grafo]);
 
+  const diasNoQuadro = useMemo(() => extensaoDias(nos.map((n) => n.data.cartao)), [nos]);
+
+  const cartaoPorPagina = useMemo(() => indicePaginasNoQuadro(nos.map((n) => n.data.cartao)), [nos]);
+
+  const arestasComFatos = useMemo(() => {
+    if (!sincronizado || fatos.length === 0) return arestas;
+    const virtuais: ArestaLigacao[] = [];
+    for (const f of fatos) {
+      const deId = cartaoPorPagina.get(f.dePaginaId);
+      const paraId = cartaoPorPagina.get(f.paraPaginaId);
+      if (!deId || !paraId || deId === paraId) continue;
+      const id = `fato:${f.relacaoId}`;
+      virtuais.push({
+        id,
+        source: deId,
+        target: paraId,
+        type: "barbante",
+        data: {
+          ligacao: {
+            id,
+            deId,
+            paraId,
+            rotulo: f.verbo,
+            cor: f.cor ?? "azul",
+            traco: "continuo",
+            seta: f.direcao === "ida" || f.direcao === "ambas",
+            tipo: "fato",
+            status: null,
+            direcao: f.direcao,
+            volta: f.volta,
+            pontoDe: f.pontoDe,
+            pontoPara: f.pontoPara,
+            rotuloDx: f.rotuloDx,
+            rotuloDy: f.rotuloDy,
+            autorId: meuId,
+            oculto: false,
+            reveladoSessaoId: null,
+          },
+        },
+      });
+    }
+    return [...arestas, ...virtuais];
+  }, [sincronizado, fatos, cartaoPorPagina, arestas, meuId]);
+
+  const idsPontasSoltas = useMemo(() => {
+    if (!pontasSoltasAtivo) return new Set<string>();
+    return pontasSoltas(
+      nos.map((n) => n.data.cartao),
+      arestasComFatos.map((e) => ({ deId: e.source, paraId: e.target })),
+    );
+  }, [pontasSoltasAtivo, nos, arestasComFatos]);
+
   const nosVisiveis = useMemo(() => {
     const lista = nos.map((n) => {
       const classes: string[] = [];
@@ -1143,18 +1516,21 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
         classes.push(investigacao.nos.has(n.id) ? "qn-destaque" : "qn-esmaecido");
         if (n.id === focoA || n.id === focoB) classes.push("qn-foco");
       }
+      if (pontasSoltasAtivo && idsPontasSoltas.has(n.id)) classes.push("qn-ponta-solta");
       if (termo.trim() !== "" && idsAchados.has(n.id)) classes.push("qn-achado");
-      const escondido = !visivelNaCamada(n.data.cartao.sessaoId, idsDaOrdem, camada);
+      const escondido =
+        !visivelNaCamada(n.data.cartao.sessaoId, idsDaOrdem, camada) ||
+        !cartaoPassaFiltros(n.data.cartao, filtros);
       const className = classes.length > 0 ? classes.join(" ") : undefined;
       if (className === n.className && !escondido && !n.hidden) return n;
       return { ...n, className, hidden: escondido };
     });
     return fundo ? [noMapa(fundo), ...lista] : lista;
-  }, [nos, ligandoDe, investigacao, focoA, focoB, termo, idsAchados, idsDaOrdem, camada, fundo]);
+  }, [nos, ligandoDe, investigacao, focoA, focoB, pontasSoltasAtivo, idsPontasSoltas, termo, idsAchados, idsDaOrdem, camada, filtros, fundo]);
 
   const arestasVisiveis = useMemo(
-    () => (investigacao ? arestas.map((e) => ({ ...e, className: investigacao.ligacoes.has(e.id) ? "qa-destaque" : "qa-esmaecida" })) : arestas),
-    [arestas, investigacao],
+    () => (investigacao ? arestasComFatos.map((e) => ({ ...e, className: investigacao.ligacoes.has(e.id) ? "qa-destaque" : "qa-esmaecida" })) : arestasComFatos),
+    [arestasComFatos, investigacao],
   );
   const ligacaoEsmaecida = useCallback((id: string) => !!investigacao && !investigacao.ligacoes.has(id), [investigacao]);
 
@@ -1208,29 +1584,57 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
           img.onerror = () => erro(new Error("Não foi possível ler essa imagem."));
           img.src = url;
         });
-        exigir(await definirFundoQuadro(mesaId, quadro.id, { url, ...medidas }));
-        setFundo({ url, ...medidas });
-        window.setTimeout(() => void rf.fitView({ padding: 0.08, duration: 400 }), 150);
+        const maxLado = 1600;
+        const escala = Math.min(1, maxLado / Math.max(medidas.largura, medidas.altura, 1));
+        const largura = Math.max(240, Math.round(medidas.largura * escala));
+        const altura = Math.max(180, Math.round(medidas.altura * escala));
+        const base = centro();
+        const livre = acharLugarLivre(
+          { x: base.x - largura / 2, y: base.y - altura / 2, largura, altura },
+          rf.getNodes().filter((n) => n.type === "mapa").map(rectDe),
+        );
+        const c = novo("mapa", livre, { url, largura, altura, z: -2, texto: f.name.replace(/\.[^.]+$/, "").slice(0, 60) });
+        adicionar([c]);
+        window.setTimeout(() => void rf.setCenter(c.x + c.largura / 2, c.y + c.altura / 2, { zoom: 0.75, duration: 400 }), 120);
+        notificar("Mapa adicionado ao quadro.");
       } catch (e) {
         avisar(e instanceof Error ? e.message : "Não foi possível pôr o mapa.");
       } finally {
         setEnviandoMapa(false);
       }
     },
-    [mesaId, meuId, quadro.id, rf],
+    [mesaId, meuId, centro, rf, novo, adicionar, notificar],
   );
 
+  const converterFundoEmMapa = useCallback(async () => {
+    if (!fundo) return;
+    setEnviandoMapa(true);
+    try {
+      const g = geometriaFundoLegado(fundo);
+      const c = novo("mapa", { x: g.x, y: g.y }, { url: g.url, largura: g.largura, altura: g.altura, z: -2, texto: "Mapa" });
+      adicionar([c]);
+      exigir(await definirFundoQuadro(mesaId, quadro.id, null));
+      setFundo(null);
+      notificar("Fundo antigo convertido em cartão de mapa.");
+    } catch (e) {
+      avisar(e instanceof Error ? e.message : "Não foi possível converter o fundo.");
+    } finally {
+      setEnviandoMapa(false);
+    }
+  }, [fundo, novo, adicionar, mesaId, quadro.id, notificar]);
+
   const tirarMapa = useCallback(async () => {
+    if (!fundo) return;
     setEnviandoMapa(true);
     try {
       exigir(await definirFundoQuadro(mesaId, quadro.id, null));
       setFundo(null);
     } catch (e) {
-      avisar(e instanceof Error ? e.message : "Não foi possível tirar o mapa.");
+      avisar(e instanceof Error ? e.message : "Não foi possível tirar o fundo antigo.");
     } finally {
       setEnviandoMapa(false);
     }
-  }, [mesaId, quadro.id]);
+  }, [fundo, mesaId, quadro.id]);
 
   // Toque longo (celular): abre o menu do que está sob o dedo. O mouse não usa: clique e arrasto já fazem tudo.
   const menuAbertoEm = useRef(0);
@@ -1287,6 +1691,7 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
         if (podeEditar) {
           itens.push(
             { rotulo: "Post-it aqui", icone: "fa-note-sticky", aoEscolher: () => criarTexto("postit", m.pos) },
+            { rotulo: "Teoria aqui", icone: "fa-lightbulb", aoEscolher: () => criarTexto("teoria", m.pos) },
             { rotulo: "Texto aqui", icone: "fa-font", aoEscolher: () => criarTexto("texto", m.pos) },
             { rotulo: "Moldura aqui", icone: "fa-object-group", aoEscolher: () => criarTexto("moldura", m.pos) },
             { rotulo: "Pendurar uma página", icone: "fa-address-card", aoEscolher: () => setBuscando(true) },
@@ -1315,7 +1720,12 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
             },
           },
         );
-        if (fundo && (c.tipo === "postit" || c.tipo === "pagina")) {
+        if (c.tipo === "imagem") {
+          itens.push({ rotulo: "Transformar em mapa", icone: "fa-map", aoEscolher: () => editarCartoes([{ id, tipo: "mapa", z: -2 }]) });
+        } else if (c.tipo === "mapa") {
+          itens.push({ rotulo: "Voltar a ser imagem", icone: "fa-image", aoEscolher: () => editarCartoes([{ id, tipo: "imagem", z: 0 }]) });
+        }
+        if ((fundo || nos.some((x) => x.type === "mapa")) && (c.tipo === "postit" || c.tipo === "pagina")) {
           itens.push({ rotulo: c.formato === "alfinete" ? "Voltar a ser cartão" : "Virar alfinete", icone: "fa-location-dot", aoEscolher: () => alfinete(id, c.formato !== "alfinete") });
         }
       }
@@ -1350,8 +1760,11 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
       podeEditar,
       autores: quadro.autores,
       paginas,
+      categorias,
       notas,
       sessoes,
+      votarTeoria,
+      mudarStatusTeoria,
       editandoId,
       editar: setEditando,
       salvarTexto,
@@ -1363,7 +1776,7 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
       ocultar,
       ocultarLigacao,
       ligacaoEsmaecida,
-      temMapa: fundo !== null,
+      temMapa: fundo !== null || nos.some((n) => n.type === "mapa"),
       alfinete,
       apagar,
       duplicar,
@@ -1371,9 +1784,12 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
       atualizarLigacao,
       apagarLigacao,
       selecionarLigacao,
+      promoverParaFato,
+      podePromoverParaFato,
+      ehFatoWiki,
       ligandoDe,
     }),
-    [mesaId, meuId, podeEditar, quadro.autores, paginas, notas, sessoes, editandoId, salvarTexto, iniciarTamanho, salvarTamanho, mudarCor, formatar, podeOcultar, ocultar, ocultarLigacao, ligacaoEsmaecida, fundo, alfinete, apagar, duplicar, abrirReferencia, atualizarLigacao, apagarLigacao, selecionarLigacao, ligandoDe],
+    [mesaId, meuId, podeEditar, quadro.autores, paginas, categorias, notas, sessoes, votarTeoria, mudarStatusTeoria, editandoId, salvarTexto, iniciarTamanho, salvarTamanho, mudarCor, formatar, podeOcultar, ocultar, ocultarLigacao, ligacaoEsmaecida, fundo, alfinete, apagar, duplicar, abrirReferencia, atualizarLigacao, apagarLigacao, selecionarLigacao, promoverParaFato, podePromoverParaFato, ehFatoWiki, ligandoDe],
   );
 
   return (
@@ -1435,7 +1851,7 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
             nodeColor={(n) => {
               if (n.type === "mapa") return "transparent";
               const c = (n as NoCartao).data?.cartao;
-              return c && (c.tipo === "postit" || c.tipo === "texto" || c.tipo === "moldura") ? COR_MINIMAPA[c.cor] : "var(--primary)";
+              return c ? corMinimapaPorTipo(c.tipo, c.cor, COR_MINIMAPA) : "var(--primary)";
             }}
             nodeStrokeWidth={0}
           />
@@ -1460,6 +1876,11 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
       <Vista
         investigando={investigando}
         aoInvestigar={alternarInvestigacao}
+        pontasSoltasAtivo={pontasSoltasAtivo}
+        aoPontasSoltas={() => setPontasSoltasAtivo((v) => !v)}
+        filtros={filtros}
+        aoFiltros={setFiltros}
+        extensaoDias={diasNoQuadro}
         camada={camada}
         sessoes={ordemSessoes}
         aoCamada={setCamada}
@@ -1470,13 +1891,25 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
         aoTermo={setTermo}
         achados={achados}
         aoIrPara={irPara}
-        podeTrocarMapa={quadro.permissoes.trocarFundo}
-        temMapa={fundo !== null}
+        podeTrocarMapa={podeEditar}
+        temMapa={fundo !== null || nos.some((n) => n.type === "mapa")}
+        mapas={nos.filter((n) => n.type === "mapa").map((n) => ({ id: n.id, nome: n.data.cartao.texto || "Mapa" }))}
+        temFundoLegado={fundo !== null}
         aoTrocarMapa={(a) => void trocarMapa(a)}
+        aoConverterFundo={() => void converterFundoEmMapa()}
         aoTirarMapa={() => void tirarMapa()}
         enviandoMapa={enviandoMapa}
+        aoExportarPNG={() =>
+          exportarQuadroPNG(
+            quadro.nome,
+            nos.filter((n) => !n.hidden).map((n) => ({ cartao: n.data.cartao, rotulo: rotuloDoCartao(n.data.cartao) })),
+            arestasComFatos.map((e) => e.data!.ligacao),
+          )
+        }
+        aoExportarPDF={exportarQuadroPDF}
       />
       <div className="qt-direita">
+        <ThemeButton title="Trocar tema" />
         <Presenca barramento={barramento} chave={chave} meuId={meuId} autores={quadro.autores} />
         {quadro.permissoes.compartilhar && <Compartilhar mesaId={mesaId} quadroId={quadro.id} meuId={meuId} autores={quadro.autores} />}
         {podeEditar && (
@@ -1498,9 +1931,15 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
         paginas={conteudo.paginas}
         notas={conteudo.notas}
         sessoes={conteudo.sessoes}
+        colecoes={conteudo.colecoes}
+        sincronizado={sincronizado}
+        ehQuadroMesa={quadro.tipo === "mesa"}
         meuId={meuId}
         podeEditar={podeEditar}
         aoUsar={(item) => criarReferencia(item)}
+        aoTrazerVizinhos={trazerVizinhos}
+        aoTrazerColecao={trazerPaginasFaltantes}
+        aoAlternarSinc={alternarSinc}
       />
       {!gavetaAberta && (
         <button type="button" className="qt-btn qt-gaveta-abrir" onClick={() => setGavetaAberta(true)} title="Abrir a gaveta" aria-label="Abrir a gaveta">
@@ -1513,6 +1952,9 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
           <button type="button" className="qt-ferr" onClick={() => criarTexto("postit")} title="Post-it (duplo clique no vazio)">
             <i className="fas fa-note-sticky" /> <span>Post-it</span>
           </button>
+          <button type="button" className="qt-ferr" onClick={() => criarTexto("teoria")} title="Cartão de teoria">
+            <i className="fas fa-lightbulb" /> <span>Teoria</span>
+          </button>
           <button type="button" className="qt-ferr" onClick={() => criarTexto("texto")} title="Texto solto">
             <i className="fas fa-font" /> <span>Texto</span>
           </button>
@@ -1522,7 +1964,7 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
           <button type="button" className="qt-ferr" onClick={() => arquivo.current?.click()} title="Imagem (ou cole com Ctrl+V)">
             <i className="fas fa-image" /> <span>Imagem</span>
           </button>
-          {fundo && (
+          {(fundo || nos.some((n) => n.type === "mapa")) && (
             <button type="button" className="qt-ferr" onClick={() => criarAlfineteLivre()} title="Alfinete no mapa">
               <i className="fas fa-location-dot" /> <span>Alfinete</span>
             </button>
@@ -1602,6 +2044,11 @@ function Canvas({ mesaId, quadro, conteudo }: { mesaId: string; quadro: QuadroAb
             criarReferencia({ tipo: "pagina", refId: id });
           }}
         />
+      )}
+      {toast && (
+        <div className="qt-toast" role="status" aria-live="polite">
+          {toast}
+        </div>
       )}
     </QuadroContexto.Provider>
   );

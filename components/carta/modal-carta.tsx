@@ -23,21 +23,23 @@ export function ModalCarta({
   chips?: "carta" | "ficha";
 }) {
   const refFrente = useRef<HTMLDivElement>(null);
-  // Cada carta entra de costas e vira logo depois (efeito de "revelar").
-  // Pelo título: a carta pode ser recriada (re-render da ficha) sem ser outra.
-  const [revelada, setRevelada] = useState<string | null>(null);
-  const [invertida, setInvertida] = useState(false);
-  const virada = revelada !== carta.titulo || invertida;
-  const setVirada = (f: (v: boolean) => boolean) => setInvertida((v) => f(v));
+  // Entra de costas na abertura inicial e vira logo depois ("revelar"); ao folhear
+  // com ‹ ›, já entra de frente para não cansar.
+  const [revelada, setRevelada] = useState(false);
+  const [tituloInvertido, setTituloInvertido] = useState<string | null>(null);
+  const invertida = tituloInvertido === carta.titulo;
+  const virada = !revelada || invertida;
+  const setVirada = (f: (v: boolean) => boolean) =>
+    setTituloInvertido((t) => {
+      const atual = t === carta.titulo;
+      return f(atual) ? carta.titulo : null;
+    });
   const [aviso, setAviso] = useState<string | null>(null);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      setRevelada(carta.titulo);
-      setInvertida(false);
-    }, 80);
+    const t = setTimeout(() => setRevelada(true), 80);
     return () => clearTimeout(t);
-  }, [carta.titulo]);
+  }, []);
 
   useEffect(() => {
     function tecla(e: KeyboardEvent) {
@@ -46,12 +48,12 @@ export function ModalCarta({
       if (e.key === "ArrowLeft") onNavegar?.(-1);
       if (e.key === " " && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
-        setVirada((v) => !v);
+        setTituloInvertido((t) => (t === carta.titulo ? null : carta.titulo));
       }
     }
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [onFechar, onNavegar]);
+  }, [onFechar, onNavegar, carta.titulo]);
 
   function avisar(t: string) {
     setAviso(t);

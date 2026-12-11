@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { exigir } from "@/lib/acoes";
 import { LIMITES_QUADRO, type CartaoDTO, type ItemLixeiraDTO, type LigacaoDTO } from "@/lib/diario-quadro-tipos";
-import { listarLixeiraQuadro, restaurarCartoesQuadro } from "../../quadro-acoes";
+import { esvaziarLixeiraQuadro, listarLixeiraQuadro, restaurarCartoesQuadro } from "../../quadro-acoes";
 import { avisar } from "../../diario-partes";
 
 const ICONE: Record<string, string> = {
@@ -86,6 +86,20 @@ export function Lixeira({
     }
   }
 
+  async function esvaziar() {
+    if (!itens || itens.length === 0) return;
+    if (!window.confirm("Apagar permanentemente os itens que você pode remover da lixeira?")) return;
+    setOcupado("__all__");
+    try {
+      exigir(await esvaziarLixeiraQuadro(mesaId, quadroId));
+      await carregar();
+    } catch (e) {
+      avisar(e instanceof Error ? e.message : "Não foi possível limpar a lixeira.");
+    } finally {
+      setOcupado(null);
+    }
+  }
+
   return (
     <div className="ql">
       <button type="button" className="qt-btn" aria-expanded={aberta} onClick={() => setAberta((v) => !v)} title="Lixeira do quadro">
@@ -96,6 +110,17 @@ export function Lixeira({
           <div className="ql-topo">
             <b>Apagados</b>
             <small>Ficam {LIMITES_QUADRO.lixeiraDias} dias.</small>
+            {itens && itens.some((i) => i.podeRestaurar) && (
+              <button
+                type="button"
+                className="ql-esvaziar"
+                disabled={ocupado !== null}
+                onClick={() => void esvaziar()}
+                title="Esvaziar lixeira permanentemente"
+              >
+                {ocupado === "__all__" ? "Limpando…" : "Limpar"}
+              </button>
+            )}
             <button type="button" className="ql-fechar" onClick={() => setAberta(false)} aria-label="Fechar a lixeira">
               <i className="fas fa-xmark" />
             </button>

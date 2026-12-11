@@ -37,6 +37,8 @@ export type ContextoRico = {
   resolverFormula?: (formula: string) => { dados: Dado[]; modificador: number };
   nomeRolagem?: string;
   aoAbrirRef?: (tipo: TipoRef, id: string) => void;
+  // Sem o balão nas menções: a tela mostra a própria prévia (o caderno).
+  semDica?: boolean;
   // A ação dona da descrição: os chips `{{efeito:tipo#N}}` apontam pros efeitos
   // dela e mostram o valor calculado; `{{duracao}}` mostra a duração dela.
   efeitos?: EfeitoHabilidade[];

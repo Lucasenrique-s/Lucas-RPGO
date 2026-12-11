@@ -4,8 +4,9 @@ import { useRef, useState } from "react";
 import { corDaPessoa, iniciais } from "@/lib/diario-quadro-presenca";
 import { rotuloSessao } from "@/lib/diario-tipos";
 import type { RefSessaoDTO } from "@/lib/diario-quadro-tipos";
+import type { FiltrosQuadro } from "@/lib/diario/quadro-modos";
 
-type Painel = "busca" | "camadas" | "autor" | "mapa";
+type Painel = "busca" | "camadas" | "autor" | "mapa" | "filtros" | "exportar";
 
 export type Achado = { id: string; rotulo: string; tipo: string };
 
@@ -17,12 +18,29 @@ const ICONE_TIPO: Record<string, string> = {
   imagem: "fa-image",
   moldura: "fa-object-group",
   texto: "fa-font",
+  teoria: "fa-lightbulb",
+  mapa: "fa-map",
 };
 
-// As formas de olhar o quadro, numa fileira só: buscar, investigar, camadas por sessão, cor por autor e mapa.
+const TIPOS_FILTRO: { id: string; nome: string }[] = [
+  { id: "pagina", nome: "Páginas" },
+  { id: "teoria", nome: "Teorias" },
+  { id: "postit", nome: "Post-its" },
+  { id: "nota", nome: "Notas" },
+  { id: "sessao", nome: "Sessões" },
+  { id: "imagem", nome: "Imagens" },
+  { id: "mapa", nome: "Mapas" },
+];
+
+// As formas de olhar o quadro, numa fileira só: buscar, investigar, pontas soltas, filtros, camadas, autor, mapa e exportar.
 export function Vista({
   investigando,
   aoInvestigar,
+  pontasSoltasAtivo,
+  aoPontasSoltas,
+  filtros,
+  aoFiltros,
+  extensaoDias,
   camada,
   sessoes,
   aoCamada,
@@ -35,12 +53,22 @@ export function Vista({
   aoIrPara,
   podeTrocarMapa,
   temMapa,
+  mapas,
+  temFundoLegado,
   aoTrocarMapa,
+  aoConverterFundo,
   aoTirarMapa,
   enviandoMapa,
+  aoExportarPNG,
+  aoExportarPDF,
 }: {
   investigando: boolean;
   aoInvestigar: () => void;
+  pontasSoltasAtivo: boolean;
+  aoPontasSoltas: () => void;
+  filtros: FiltrosQuadro;
+  aoFiltros: (f: FiltrosQuadro) => void;
+  extensaoDias: { min: number; max: number } | null;
   // Índice (da sessão mais antiga) até onde se mostra; null = tudo.
   camada: number | null;
   sessoes: RefSessaoDTO[];
@@ -55,15 +83,21 @@ export function Vista({
   aoIrPara: (id: string) => void;
   podeTrocarMapa: boolean;
   temMapa: boolean;
+  mapas: { id: string; nome: string }[];
+  temFundoLegado: boolean;
   aoTrocarMapa: (arquivo: File) => void;
+  aoConverterFundo: () => void;
   aoTirarMapa: () => void;
   enviandoMapa: boolean;
+  aoExportarPNG: () => void;
+  aoExportarPDF: () => void;
 }) {
   const [painel, setPainel] = useState<Painel | null>(null);
   const arquivo = useRef<HTMLInputElement>(null);
   const alterna = (p: Painel) => setPainel((a) => (a === p ? null : p));
 
   const filtrando = camada !== null && camada < sessoes.length - 1;
+  const temFiltroAtivo = filtros.tipos.size > 0 || filtros.diaMin !== null || filtros.diaMax !== null;
   const nomeCamada = camada === null || sessoes.length === 0 ? "Tudo" : rotuloCurto(sessoes[Math.min(camada, sessoes.length - 1)]);
 
   return (
@@ -73,7 +107,13 @@ export function Vista({
           <i className="fas fa-magnifying-glass" /> <span>Buscar</span>
         </button>
         <button type="button" className={`qv-btn${investigando ? " qv-btn--on" : ""}`} aria-pressed={investigando} onClick={aoInvestigar} title="Modo investigação: segue os fios a partir de um cartão">
-          <i className="fas fa-user-secret" /> <span>Investigar</span>
+          <i className="fas fa-user-secret" /> <span>Seguir o fio</span>
+        </button>
+        <button type="button" className={`qv-btn${pontasSoltasAtivo ? " qv-btn--on" : ""}`} aria-pressed={pontasSoltasAtivo} onClick={aoPontasSoltas} title="Destacar cartões sem ligações">
+          <i className="fas fa-link-slash" /> <span>Pontas soltas</span>
+        </button>
+        <button type="button" className={`qv-btn${painel === "filtros" || temFiltroAtivo ? " qv-btn--on" : ""}`} aria-expanded={painel === "filtros"} onClick={() => alterna("filtros")} title="Filtrar por tipo e linha do tempo">
+          <i className="fas fa-filter" /> <span>Filtros</span>
         </button>
         {sessoes.length > 1 && (
           <button type="button" className={`qv-btn${filtrando ? " qv-btn--on" : ""}`} aria-expanded={painel === "camadas"} onClick={() => alterna("camadas")} title="Camadas por sessão">
@@ -84,10 +124,13 @@ export function Vista({
           <i className="fas fa-palette" /> <span>Por autor</span>
         </button>
         {(podeTrocarMapa || temMapa) && (
-          <button type="button" className={`qv-btn${temMapa ? " qv-btn--on" : ""}`} aria-expanded={painel === "mapa"} onClick={() => alterna("mapa")} title="Mapa: imagem de fundo com alfinetes">
-            <i className="fas fa-map" /> <span>Mapa</span>
+          <button type="button" className={`qv-btn${temMapa ? " qv-btn--on" : ""}`} aria-expanded={painel === "mapa"} onClick={() => alterna("mapa")} title="Mapas com alfinetes">
+            <i className="fas fa-map" /> <span>{mapas.length > 0 ? `Mapas (${mapas.length})` : "Mapas"}</span>
           </button>
         )}
+        <button type="button" className={`qv-btn${painel === "exportar" ? " qv-btn--on" : ""}`} aria-expanded={painel === "exportar"} onClick={() => alterna("exportar")} title="Exportar quadro">
+          <i className="fas fa-download" /> <span>Exportar</span>
+        </button>
       </div>
 
       {painel === "busca" && (
@@ -170,17 +213,33 @@ export function Vista({
 
       {painel === "mapa" && (
         <div className="qv-painel">
-          <b>Mapa</b>
-          <p>Uma imagem de fundo vira mapa: as páginas de Local entram como alfinetes, e qualquer post-it pode virar alfinete.</p>
-          {podeTrocarMapa ? (
+          <b>Mapas ({mapas.length})</b>
+          <p>Você pode ter vários cartões de mapa no mesmo quadro (ou transformar qualquer imagem pelo menu). Alfinetes colocados sobre um mapa acompanham o movimento dele.</p>
+          {mapas.length > 0 && (
+            <ul className="qv-lista">
+              {mapas.map((m) => (
+                <li key={m.id}>
+                  <button type="button" onClick={() => aoIrPara(m.id)}>
+                    <i className="fas fa-map" aria-hidden /> <span>{m.nome || "Mapa"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {podeTrocarMapa && (
             <div className="qv-acoes">
               <button type="button" className="qv-link qv-link--cheio" disabled={enviandoMapa} onClick={() => arquivo.current?.click()}>
-                {enviandoMapa ? "Enviando…" : temMapa ? "Trocar a imagem" : "Escolher a imagem do mapa"}
+                {enviandoMapa ? "Enviando…" : "+ Adicionar mapa"}
               </button>
-              {temMapa && (
-                <button type="button" className="qv-link" disabled={enviandoMapa} onClick={aoTirarMapa}>
-                  Tirar o mapa
-                </button>
+              {temFundoLegado && (
+                <>
+                  <button type="button" className="qv-link" disabled={enviandoMapa} onClick={aoConverterFundo}>
+                    Converter fundo antigo em cartão
+                  </button>
+                  <button type="button" className="qv-link" disabled={enviandoMapa} onClick={aoTirarMapa}>
+                    Remover fundo antigo
+                  </button>
+                </>
               )}
               <input
                 ref={arquivo}
@@ -194,9 +253,95 @@ export function Vista({
                 }}
               />
             </div>
-          ) : (
-            <p>Só quem manda no quadro troca o mapa.</p>
           )}
+        </div>
+      )}
+
+      {painel === "filtros" && (
+        <div className="qv-painel qv-filtros">
+          <b>Tipos</b>
+          <div className="qv-chips">
+            {TIPOS_FILTRO.map((t) => {
+              const ativo = filtros.tipos.has(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`qv-chip${ativo ? " qv-chip--on" : ""}`}
+                  aria-pressed={ativo}
+                  onClick={() => {
+                    const prox = new Set(filtros.tipos);
+                    if (ativo) prox.delete(t.id);
+                    else prox.add(t.id);
+                    aoFiltros({ ...filtros, tipos: prox });
+                  }}
+                >
+                  {t.nome}
+                </button>
+              );
+            })}
+          </div>
+          {extensaoDias && (
+            <>
+              <b>Linha do tempo (dias {extensaoDias.min}–{extensaoDias.max})</b>
+              <div className="qv-dias">
+                <input
+                  type="number"
+                  className="qv-dia-campo"
+                  placeholder={`De (${extensaoDias.min})`}
+                  value={filtros.diaMin ?? ""}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onChange={(e) => aoFiltros({ ...filtros, diaMin: e.target.value === "" ? null : Number(e.target.value) })}
+                />
+                <span>até</span>
+                <input
+                  type="number"
+                  className="qv-dia-campo"
+                  placeholder={`Até (${extensaoDias.max})`}
+                  value={filtros.diaMax ?? ""}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onChange={(e) => aoFiltros({ ...filtros, diaMax: e.target.value === "" ? null : Number(e.target.value) })}
+                />
+              </div>
+            </>
+          )}
+          {temFiltroAtivo && (
+            <button
+              type="button"
+              className="qv-link"
+              onClick={() => aoFiltros({ tipos: new Set(), diaMin: null, diaMax: null })}
+            >
+              Limpar filtros
+            </button>
+          )}
+        </div>
+      )}
+
+      {painel === "exportar" && (
+        <div className="qv-painel">
+          <b>Exportar quadro</b>
+          <div className="qv-acoes">
+            <button
+              type="button"
+              className="qv-link qv-link--cheio"
+              onClick={() => {
+                setPainel(null);
+                aoExportarPNG();
+              }}
+            >
+              Baixar PNG
+            </button>
+            <button
+              type="button"
+              className="qv-link"
+              onClick={() => {
+                setPainel(null);
+                aoExportarPDF();
+              }}
+            >
+              Imprimir / PDF
+            </button>
+          </div>
         </div>
       )}
     </div>

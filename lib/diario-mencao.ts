@@ -50,6 +50,9 @@ export function tipoDoIdNovo(id: string): TipoFichaDiario | null {
 const novoUuid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random()).slice(2));
 
 export const refDeEntidadeNova = (tipo: TipoFichaDiario, nome: string): RefMencao => ({ tipo: "ficha", id: `novo:${tipo}:${novoUuid()}`, nome });
+// Página nova pela categoria (editor do diário v3): o id leva a categoria escolhida.
+export const refDePaginaNova = (categoriaId: string, nome: string): RefMencao => ({ tipo: "ficha", id: `novo:cat:${categoriaId}:${novoUuid()}`, nome });
+export const categoriaDoIdNovo = (id: string): string | null => /^novo:cat:([^:]+):/.exec(id)?.[1] ?? null;
 export const refDeMarcoNovo = (nome: string): RefMencao => ({ tipo: "marco", id: `novo:${novoUuid()}`, nome });
 
 /* ─── Gatilho: onde há uma menção sendo digitada ─────────────── */

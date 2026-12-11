@@ -53,9 +53,9 @@ export default async function DiarioPage({ params, searchParams }: Params) {
         ehNarrador={dados.ehNarrador}
         fichas={dados.fichas}
         notas={dados.notas}
-        notasWiki={dados.notasWiki}
         sessoes={dados.sessoes}
         capaCor={dados.capaCor}
+        caderno={dados.caderno}
         mencoes={dados.mencoes}
         relacoes={dados.relacoes}
         marcos={dados.marcos}

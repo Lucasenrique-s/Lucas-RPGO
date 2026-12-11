@@ -37,6 +37,12 @@ import {
   type QuadroResumoDTO,
   type TipoQuadro,
 } from "@/lib/diario-quadro-tipos";
+import { ehStatusTeoria, resumirVotos, type VotoRegistro } from "@/lib/diario/quadro-cartoes";
+import { direcaoDeSetaLegada, ehPontoEncaixe, ehTipoLigacao, normalizarCorLigacao } from "@/lib/diario/quadro-ligacoes";
+import { projetarFatosNoQuadro, type AjusteFatoQuadro } from "@/lib/diario/quadro-sinc";
+import { filtrar as filtrarColecao, indexar as indexarColecao } from "@/lib/diario/colecoes";
+import { lerCampos, lerFiltros, lerValores } from "@/lib/diario/paginas";
+import { voltaDe, type Relacao } from "@/lib/diario/relacoes";
 
 export const NOME_QUADRO_DA_MESA = "Quadro da mesa";
 
@@ -93,6 +99,7 @@ export async function carregarQuadros(mesaId: string, userId: string, opts?: { c
       papel: papelDe(acesso, q, nivel),
       nivel,
       cartoes: q._count.cartoes,
+      sincronizar: q.sincronizar,
       fundoUrl: q.fundoUrl,
       atualizadoEm: q.atualizadoEm.toISOString(),
       permissoes: permissoesDoQuadro(acesso, q, nivel),
@@ -143,6 +150,7 @@ export async function carregarQuadro(mesaId: string, quadroId: string, userId: s
     papel: papelDe(acesso, q, nivel),
     nivel,
     cartoes: q._count.cartoes,
+    sincronizar: q.sincronizar,
     fundoUrl: q.fundoUrl,
     atualizadoEm: q.atualizadoEm.toISOString(),
     permissoes,
@@ -161,11 +169,17 @@ const previa = (texto: string, max: number) => {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
 
-const dtoCartao = (c: {
-  id: string; tipo: string; formato: string; x: number; y: number; largura: number; altura: number; z: number;
-  cor: string; texto: string; fonteTamanho: number | null; alinhamento: string; corTexto: string; negrito: boolean; refId: string | null; url: string | null; autorId: string; sessaoId: string | null;
-  oculto: boolean; reveladoSessaoId: string | null; criadoEm: Date;
-}): CartaoDTO => ({
+const dtoCartao = (
+  c: {
+    id: string; tipo: string; formato: string; x: number; y: number; largura: number; altura: number; z: number;
+    cor: string; texto: string; fonteTamanho: number | null; alinhamento: string; corTexto: string; negrito: boolean;
+    italico: boolean; status: string | null; paiId: string | null; dia: number | null;
+    refId: string | null; url: string | null; autorId: string; sessaoId: string | null;
+    oculto: boolean; reveladoSessaoId: string | null; criadoEm: Date;
+    votos?: VotoRegistro[];
+  },
+  userId = "",
+): CartaoDTO => ({
   id: c.id,
   tipo: ehTipoCartao(c.tipo) ? c.tipo : "postit",
   formato: ehFormatoCartao(c.formato) ? c.formato : "cartao",
@@ -180,6 +194,11 @@ const dtoCartao = (c: {
   alinhamento: ehAlinhamento(c.alinhamento) ? c.alinhamento : "esquerda",
   corTexto: ehCorTexto(c.corTexto) ? c.corTexto : "padrao",
   negrito: c.negrito,
+  italico: c.italico,
+  status: ehStatusTeoria(c.status) ? c.status : null,
+  paiId: c.paiId,
+  dia: c.dia,
+  ...(c.tipo === "teoria" ? { votos: resumirVotos(c.votos ?? [], userId) } : {}),
   refId: c.refId,
   url: c.url,
   autorId: c.autorId,
@@ -193,19 +212,32 @@ export const dtoCartaoDe = dtoCartao;
 
 export const dtoLigacaoDe = (l: {
   id: string; deId: string; paraId: string; rotulo: string; cor: string; traco: string; seta: boolean;
+  tipo: string; status: string | null; direcao: string; volta: string | null;
+  pontoDe: string | null; pontoPara: string | null; rotuloDx: number; rotuloDy: number;
   autorId: string; oculto: boolean; reveladoSessaoId: string | null;
-}): LigacaoDTO => ({
-  id: l.id,
-  deId: l.deId,
-  paraId: l.paraId,
-  rotulo: l.rotulo,
-  cor: ehCorLigacao(l.cor) ? l.cor : "cinza",
-  traco: ehTracoLigacao(l.traco) ? l.traco : "continuo",
-  seta: l.seta,
-  autorId: l.autorId,
-  oculto: l.oculto,
-  reveladoSessaoId: l.reveladoSessaoId,
-});
+}): LigacaoDTO => {
+  const direcao = direcaoDeSetaLegada(l.direcao, l.seta);
+  return {
+    id: l.id,
+    deId: l.deId,
+    paraId: l.paraId,
+    rotulo: l.rotulo,
+    cor: normalizarCorLigacao(l.cor),
+    traco: ehTracoLigacao(l.traco) ? l.traco : "continuo",
+    seta: direcao === "ida" || direcao === "ambas",
+    tipo: ehTipoLigacao(l.tipo) ? l.tipo : "livre",
+    status: ehStatusTeoria(l.status) ? l.status : null,
+    direcao,
+    volta: l.volta,
+    pontoDe: ehPontoEncaixe(l.pontoDe) ? l.pontoDe : null,
+    pontoPara: ehPontoEncaixe(l.pontoPara) ? l.pontoPara : null,
+    rotuloDx: l.rotuloDx,
+    rotuloDy: l.rotuloDy,
+    autorId: l.autorId,
+    oculto: l.oculto,
+    reveladoSessaoId: l.reveladoSessaoId,
+  };
+};
 
 // Cartões e ligações de um quadro que a pessoa pode ver, e o que eles referenciam (só o que ela pode ler).
 export async function carregarConteudoQuadro(
@@ -220,20 +252,34 @@ export async function carregarConteudoQuadro(
   await prisma.diarioLigacao.deleteMany({ where: { quadroId, apagadoEm: { lt: limite } } }).catch(() => {});
 
   const ocultos = acesso.narrador ? {} : { oculto: false };
-  const [cartoes, ligacoes] = await Promise.all([
-    prisma.diarioCartao.findMany({ where: { quadroId, apagadoEm: null, ...ocultos }, orderBy: { criadoEm: "asc" } }),
+  const [quadroMeta, cartoes, ligacoes, ajustesFatos] = await Promise.all([
+    prisma.diarioQuadro.findUnique({ where: { id: quadroId }, select: { sincronizar: true } }),
+    prisma.diarioCartao.findMany({
+      where: { quadroId, apagadoEm: null, ...ocultos },
+      orderBy: { criadoEm: "asc" },
+      include: { votos: { select: { userId: true, valor: true } } },
+    }),
     prisma.diarioLigacao.findMany({ where: { quadroId, apagadoEm: null, ...ocultos }, orderBy: { criadoEm: "asc" } }),
+    prisma.diarioQuadroFato.findMany({ where: { quadroId } }),
   ]);
+  const sincronizar = quadroMeta?.sincronizar ?? false;
   const idsCartao = new Set(cartoes.map((c) => c.id));
   const refNotas = cartoes.filter((c) => c.tipo === "nota" && c.refId).map((c) => c.refId as string);
 
   const filtro = filtroLeituraDiario(acesso);
-  const [fichas, notas, sessoes] = await Promise.all([
+  const [fichas, categorias, relacoesRaw, colecoesRaw, notas, sessoes] = await Promise.all([
     prisma.diarioFicha.findMany({
       where: { mesaId, ...filtro },
       orderBy: { nome: "asc" },
       include: { retratos: { orderBy: { ordem: "asc" }, take: 1 } },
     }),
+    prisma.diarioCategoria.findMany({
+      where: { mesaId },
+      orderBy: { ordem: "asc" },
+      select: { id: true, nome: true, icone: true, cor: true, campos: true },
+    }),
+    prisma.diarioRelacao.findMany({ where: { mesaId } }),
+    prisma.diarioColecao.findMany({ where: { mesaId }, orderBy: { nome: "asc" } }),
     // Do jogador e públicas, mais as que algum cartão aponta (se ele puder ler).
     prisma.diarioNota.findMany({
       where: { mesaId, OR: [{ autorId: acesso.userId }, { visibilidade: "publica" }, ...(refNotas.length ? [{ id: { in: refNotas } }] : [])] },
@@ -243,20 +289,64 @@ export async function carregarConteudoQuadro(
     prisma.sessao.findMany({ where: { mesaId }, orderBy: { iniciadaEm: "desc" } }),
   ]);
 
+  const fichasLegiveis = new Set(fichas.map((f) => f.id));
+  const relacoesVisiveis: Relacao[] = relacoesRaw
+    .filter((r) => fichasLegiveis.has(r.deId) && fichasLegiveis.has(r.paraId))
+    .map((r) => ({ id: r.id, deId: r.deId, paraId: r.paraId, ida: r.verbo, volta: r.volta ?? voltaDe(r.verbo) }));
+
+  const paginasNoQuadro = new Set(
+    cartoes.filter((c) => c.tipo === "pagina" && c.refId).map((c) => c.refId as string),
+  );
+  const ajustesPorRelacao = new Map<string, AjusteFatoQuadro>(
+    ajustesFatos.map((a) => [
+      a.relacaoId,
+      {
+        relacaoId: a.relacaoId,
+        pontoDe: ehPontoEncaixe(a.pontoDe) ? a.pontoDe : null,
+        pontoPara: ehPontoEncaixe(a.pontoPara) ? a.pontoPara : null,
+        direcao: direcaoDeSetaLegada(a.direcao, true),
+        cor: a.cor ? normalizarCorLigacao(a.cor) : null,
+        rotuloDx: a.rotuloDx,
+        rotuloDy: a.rotuloDy,
+        escondido: a.escondido,
+      },
+    ]),
+  );
+  const fatos = sincronizar ? projetarFatosNoQuadro(paginasNoQuadro, relacoesVisiveis, ajustesPorRelacao) : [];
+
+  const todosCampos = categorias.flatMap((c) => lerCampos(c.campos));
+  const paginasFiltraveis = fichas.map((f) => ({
+    id: f.id,
+    categoria: f.categoriaId,
+    valores: lerValores(f.valores),
+  }));
+  const indiceCol = indexarColecao(paginasFiltraveis, todosCampos, relacoesVisiveis);
+  const colecoes = colecoesRaw.map((col) => ({
+    id: col.id,
+    nome: col.nome,
+    paginaIds: filtrarColecao(paginasFiltraveis, indiceCol, lerFiltros(col.filtros), col.categoriaId).map((p) => p.id),
+  }));
+
   const sessaoAtual = sessoes.find((s) => s.encerradaEm === null) ?? sessoes[0] ?? null;
   return {
     agora,
-    cartoes: cartoes.map(dtoCartao),
+    cartoes: cartoes.map((c) => dtoCartao(c, acesso.userId)),
     ligacoes: ligacoes.filter((l) => idsCartao.has(l.deId) && idsCartao.has(l.paraId)).map(dtoLigacaoDe),
     paginas: fichas.map((f) => ({
       id: f.id,
       nome: f.nome,
       tipo: normalizarTipoFicha(f.tipo),
+      categoriaId: f.categoriaId,
       fotoUrl: f.retratos[0]?.url ?? f.retratoUrl ?? null,
       previa: previa(f.resumo, 220),
       visibilidade: f.visibilidade,
       autorId: f.autorId,
     })),
+    categorias: categorias.map((c) => ({ id: c.id, nome: c.nome, icone: c.icone, cor: c.cor })),
+    sincronizar,
+    fatos,
+    relacoes: relacoesVisiveis,
+    colecoes,
     notas: notas
       .filter((n) => podeLerDiario(acesso, n))
       .map((n) => ({
@@ -283,12 +373,13 @@ export async function carregarConteudoQuadro(
 // ─── Mudanças desde um instante (sincronia entre quem está no quadro) ──────
 
 const dtoPagina = (f: {
-  id: string; nome: string; tipo: string; resumo: string; visibilidade: string; autorId: string; retratoUrl: string | null;
+  id: string; nome: string; tipo: string; categoriaId: string | null; resumo: string; visibilidade: string; autorId: string; retratoUrl: string | null;
   retratos: { url: string }[];
 }): RefPaginaDTO => ({
   id: f.id,
   nome: f.nome,
   tipo: normalizarTipoFicha(f.tipo),
+  categoriaId: f.categoriaId,
   fotoUrl: f.retratos[0]?.url ?? f.retratoUrl ?? null,
   previa: previa(f.resumo, 220),
   visibilidade: f.visibilidade,
@@ -346,7 +437,10 @@ async function referenciasDe(
 export async function mudancasDesde(mesaId: string, quadroId: string, acesso: AcessoDiario, desde: Date): Promise<MudancasQuadroDTO> {
   const agora = new Date();
   const [cs, ls] = await Promise.all([
-    prisma.diarioCartao.findMany({ where: { quadroId, atualizadoEm: { gt: desde } } }),
+    prisma.diarioCartao.findMany({
+      where: { quadroId, atualizadoEm: { gt: desde } },
+      include: { votos: { select: { userId: true, valor: true } } },
+    }),
     prisma.diarioLigacao.findMany({ where: { quadroId, atualizadoEm: { gt: desde } } }),
   ]);
   const visivel = (c: { apagadoEm: Date | null; oculto: boolean }) => !c.apagadoEm && (acesso.narrador || !c.oculto);
@@ -364,11 +458,51 @@ export async function mudancasDesde(mesaId: string, quadroId: string, acesso: Ac
   const ligacaoVisivel = (l: (typeof ls)[number]) => !l.apagadoEm && (acesso.narrador || !l.oculto) && conhecidas.get(l.deId) === true && conhecidas.get(l.paraId) === true;
 
   const refs = await referenciasDe(mesaId, acesso, cartoes);
-  const q = await prisma.diarioQuadro.findUnique({ where: { id: quadroId }, select: { fundoUrl: true, fundoLargura: true, fundoAltura: true } });
+  const q = await prisma.diarioQuadro.findUnique({
+    where: { id: quadroId },
+    select: { fundoUrl: true, fundoLargura: true, fundoAltura: true, sincronizar: true },
+  });
+
+  let fatos: ReturnType<typeof projetarFatosNoQuadro> | undefined;
+  if (q?.sincronizar) {
+    const [cartoesPag, fichasLegiveis, relacoesRaw, ajustesFatos] = await Promise.all([
+      prisma.diarioCartao.findMany({
+        where: { quadroId, tipo: "pagina", apagadoEm: null, refId: { not: null }, ...(acesso.narrador ? {} : { oculto: false }) },
+        select: { refId: true },
+      }),
+      prisma.diarioFicha.findMany({ where: { mesaId, ...filtroLeituraDiario(acesso) }, select: { id: true } }),
+      prisma.diarioRelacao.findMany({ where: { mesaId } }),
+      prisma.diarioQuadroFato.findMany({ where: { quadroId } }),
+    ]);
+    const legiveis = new Set(fichasLegiveis.map((f) => f.id));
+    const relacoesVisiveis: Relacao[] = relacoesRaw
+      .filter((r) => legiveis.has(r.deId) && legiveis.has(r.paraId))
+      .map((r) => ({ id: r.id, deId: r.deId, paraId: r.paraId, ida: r.verbo, volta: r.volta ?? voltaDe(r.verbo) }));
+    const paginasNoQuadro = new Set(cartoesPag.map((c) => c.refId as string));
+    const ajustesPorRelacao = new Map<string, AjusteFatoQuadro>(
+      ajustesFatos.map((a) => [
+        a.relacaoId,
+        {
+          relacaoId: a.relacaoId,
+          pontoDe: ehPontoEncaixe(a.pontoDe) ? a.pontoDe : null,
+          pontoPara: ehPontoEncaixe(a.pontoPara) ? a.pontoPara : null,
+          direcao: direcaoDeSetaLegada(a.direcao, true),
+          cor: a.cor ? normalizarCorLigacao(a.cor) : null,
+          rotuloDx: a.rotuloDx,
+          rotuloDy: a.rotuloDy,
+          escondido: a.escondido,
+        },
+      ]),
+    );
+    fatos = projetarFatosNoQuadro(paginasNoQuadro, relacoesVisiveis, ajustesPorRelacao);
+  }
+
   return {
     agora: agora.toISOString(),
     fundo: q?.fundoUrl && q.fundoLargura && q.fundoAltura ? { url: q.fundoUrl, largura: q.fundoLargura, altura: q.fundoAltura } : null,
-    cartoes: cartoes.map(dtoCartao),
+    sincronizar: q?.sincronizar ?? false,
+    ...(fatos !== undefined ? { fatos } : {}),
+    cartoes: cartoes.map((c) => dtoCartao(c, acesso.userId)),
     removidos,
     ligacoes: ls.filter(ligacaoVisivel).map(dtoLigacaoDe),
     ligacoesRemovidas: ls.filter((l) => !ligacaoVisivel(l)).map((l) => l.id),

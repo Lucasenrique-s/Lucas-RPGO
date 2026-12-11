@@ -23,6 +23,7 @@ export type ModeloCarta = {
   rodape?: string;
   raridade?: Raridade;
   gasta?: { motivo: string }; // uso por descanso já consumido
+  ativa?: string; // selo discreto no canto (ex.: "LIGADA", "EQUIPADO")
 };
 
 type Props = {
@@ -50,11 +51,19 @@ export const Carta = forwardRef<HTMLDivElement, Props>(function Carta(
     if (!el) return;
     const frente = el.parentElement;
     let escala = 1;
-    el.style.setProperty("--corpo-escala", "1");
-    frente?.classList.remove("carta-compacta");
+    if (el.style.getPropertyValue("--corpo-escala") !== "1") {
+      el.style.setProperty("--corpo-escala", "1");
+    }
+    if (frente?.classList.contains("carta-compacta")) {
+      frente.classList.remove("carta-compacta");
+    }
     const transborda = () => el.scrollHeight > el.clientHeight + 1;
+    if (!transborda()) {
+      el.classList.remove("carta-transborda");
+      return;
+    }
     // Primeiro a arte encolhe; depois a letra.
-    if (transborda()) frente?.classList.add("carta-compacta");
+    frente?.classList.add("carta-compacta");
     while (el.scrollHeight > el.clientHeight + 1 && escala > 0.62) {
       escala -= 0.04;
       el.style.setProperty("--corpo-escala", String(escala));
@@ -95,8 +104,8 @@ export const Carta = forwardRef<HTMLDivElement, Props>(function Carta(
     >
       <div className={`carta-3d ${virada ? "carta-virada" : ""}`}>
         <div ref={refFrente} className={`carta-face carta-frente carta-${raridade} ${carta.gasta ? "carta-gasta" : ""} ${
-            chips === "carta" ? "carta-chips-carta" : ""
-          }`}>
+            carta.ativa ? "carta-ativa" : ""
+          } ${chips === "carta" ? "carta-chips-carta" : ""}`}>
           <div className="carta-arte">
             {carta.arte ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -140,6 +149,10 @@ export const Carta = forwardRef<HTMLDivElement, Props>(function Carta(
           </div>
 
           {carta.rodape && <div className="carta-rodape">{carta.rodape}</div>}
+
+          {carta.ativa && !carta.gasta && (
+            <div className="carta-selo-ativa">{carta.ativa}</div>
+          )}
 
           {carta.gasta && (
             <div className="carta-selo-gasta">

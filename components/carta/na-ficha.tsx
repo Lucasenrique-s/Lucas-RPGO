@@ -1,54 +1,42 @@
 "use client";
 
-// Protótipo das cartas dentro da ficha real. Só em desenvolvimento, pela URL:
-//   ?cartas=a  → a ficha fica igual; o nome de cada ação/habilidade/item abre a carta.
-//   ?cartas=b  → além disso, cada aba ganha o botão Lista/Cartas.
-import { useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
+// Visualização em Lista ou Cartas nas abas da ficha (Ações, Habilidades, Inventário).
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Carta, type ModeloCarta } from "./carta";
 import { ModalCarta } from "./modal-carta";
 import { AlternarTemaCartas } from "./tema-cartas";
 import "./na-ficha.css";
 
-export type ModoCartas = "a" | "b" | null;
-
-export function useModoCartas(): ModoCartas {
-  const sp = useSearchParams();
-  if (process.env.NODE_ENV === "production") return null;
-  const v = sp.get("cartas");
-  return v === "a" || v === "b" ? v : null;
-}
-
 export type Visao = "lista" | "cartas";
 
-// Lista ou cartas, por aba; lembrada neste navegador (no servidor, sempre lista).
+// Modo global Lista ou Cartas nas abas da ficha; lembrado neste navegador.
+const CHAVE_VISAO = "rpgo:visao";
 const ouvintesVisao = new Set<() => void>();
 
-function lerVisao(chave: string): Visao {
+function lerVisao(): Visao {
   try {
-    return localStorage.getItem(chave) === "cartas" ? "cartas" : "lista";
+    return localStorage.getItem(CHAVE_VISAO) === "cartas" ? "cartas" : "lista";
   } catch {
     return "lista";
   }
 }
 
-export function useVisao(aba: string, modo: ModoCartas): [Visao, (v: Visao) => void] {
-  const chave = `rpgo:visao:${aba}`;
+export function useVisao(): [Visao, (v: Visao) => void] {
   const visao = useSyncExternalStore(
     (avisar) => {
       ouvintesVisao.add(avisar);
       return () => ouvintesVisao.delete(avisar);
     },
-    () => lerVisao(chave),
+    lerVisao,
     () => "lista" as Visao,
   );
   const mudar = (v: Visao) => {
     try {
-      localStorage.setItem(chave, v);
+      localStorage.setItem(CHAVE_VISAO, v);
     } catch {}
     ouvintesVisao.forEach((f) => f());
   };
-  return [modo === "b" ? visao : "lista", mudar];
+  return [visao, mudar];
 }
 
 export function AlternarVisao({ visao, onVisao }: { visao: Visao; onVisao: (v: Visao) => void }) {
@@ -74,13 +62,22 @@ export type CartaAberta = {
   onEditar?: () => void;
 };
 
-export function ModalCartaFicha({ aberta, onFechar }: { aberta: CartaAberta | null; onFechar: () => void }) {
+export function ModalCartaFicha({
+  aberta,
+  onFechar,
+  onNavegar,
+}: {
+  aberta: CartaAberta | null;
+  onFechar: () => void;
+  onNavegar?: (passo: number) => void;
+}) {
   if (!aberta) return null;
   const { carta, usar, onEditar } = aberta;
   return (
     <ModalCarta
       carta={carta}
       onFechar={onFechar}
+      onNavegar={onNavegar}
       acoes={
         <>
           {usar && (
@@ -112,48 +109,25 @@ export function ModalCartaFicha({ aberta, onFechar }: { aberta: CartaAberta | nu
   );
 }
 
-// Nome do card que abre a carta (opção A). Fora do protótipo, só o texto.
-export function NomeQueAbreCarta({
-  modo,
-  children,
-  onAbrir,
-  className,
-  style,
-}: {
-  modo: ModoCartas;
-  children: ReactNode;
-  onAbrir?: () => void;
-  className?: string;
-  style?: CSSProperties;
-}) {
-  if (!modo || !onAbrir) {
-    return (
-      <div className={className} style={style}>
-        {children}
-      </div>
-    );
-  }
-  return (
-    <button type="button" className={`${className ?? ""} nome-abre-carta`} style={style} onClick={onAbrir} title="Ver como carta">
-      {children} <i className="fas fa-clone nome-abre-carta-icone" aria-hidden />
-    </button>
-  );
-}
-
-// Uma carta na grade (opção B): clicar abre o modal; embaixo, os botões da ficha.
+// Uma carta na grade: clicar abre o modal; embaixo, os botões da ficha.
 export function CartaNaGrade({
   carta,
   onAbrir,
   rodape,
   travada,
+  reordenar,
 }: {
   carta: ModeloCarta;
   onAbrir: () => void;
   rodape?: ReactNode;
   travada?: boolean;
+  reordenar?: { item: object; alca: object; vaga: string };
 }) {
   return (
-    <div className={`ficha-carta${travada ? " ficha-carta-travada" : ""}`}>
+    <div
+      className={`ficha-carta${travada ? " ficha-carta-travada" : ""}${reordenar ? ` com-alca${reordenar.vaga}` : ""}`}
+      {...(reordenar?.item ?? {})}
+    >
       <div
         role="button"
         tabIndex={0}
@@ -170,7 +144,87 @@ export function CartaNaGrade({
       >
         <Carta carta={carta} interativa style={{ "--escala": 0.68 } as CSSProperties} />
       </div>
-      {rodape && <div className="ficha-carta-rodape">{rodape}</div>}
+      {(rodape || reordenar) && (
+        <div className="ficha-carta-rodape">
+          {reordenar && (
+            <button
+              type="button"
+              className="ficha-carta-icone ficha-carta-alca"
+              title="Arraste para reordenar (ou use as setas)"
+              aria-label={`Reordenar ${carta.titulo}`}
+              {...reordenar.alca}
+            >
+              <i className="fas fa-grip-vertical" />
+            </button>
+          )}
+          {rodape}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export type ItemMenuCarta = {
+  rotulo: string;
+  icone: string;
+  onClick: () => void;
+  perigo?: boolean;
+  ativo?: boolean;
+};
+
+// Menu discreto "⋯" no rodapé da carta para ações secundárias (duplicar, favoritar, apagar).
+export function MenuCarta({ itens, titulo = "Mais ações" }: { itens: ItemMenuCarta[]; titulo?: string }) {
+  const [aberto, setAberto] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!aberto) return;
+    function fechar(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setAberto(false);
+    }
+    function tecla(e: KeyboardEvent) {
+      if (e.key === "Escape") setAberto(false);
+    }
+    document.addEventListener("mousedown", fechar);
+    window.addEventListener("keydown", tecla);
+    return () => {
+      document.removeEventListener("mousedown", fechar);
+      window.removeEventListener("keydown", tecla);
+    };
+  }, [aberto]);
+
+  if (itens.length === 0) return null;
+
+  return (
+    <div ref={ref} className="ficha-carta-menu">
+      <button
+        type="button"
+        className="ficha-carta-icone"
+        title={titulo}
+        aria-label={titulo}
+        aria-expanded={aberto}
+        onClick={() => setAberto((v) => !v)}
+      >
+        <i className="fas fa-ellipsis-h" />
+      </button>
+      {aberto && (
+        <div className="ficha-carta-popover" role="menu">
+          {itens.map((it) => (
+            <button
+              key={it.rotulo}
+              type="button"
+              role="menuitem"
+              className={`${it.perigo ? "perigo " : ""}${it.ativo ? "ativo" : ""}`.trim() || undefined}
+              onClick={() => {
+                setAberto(false);
+                it.onClick();
+              }}
+            >
+              <i className={`fas ${it.icone}`} /> {it.rotulo}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -18,6 +18,8 @@ import type {
 } from "@/lib/diario-tipos";
 import { normalizarTipoFicha } from "@/lib/diario-tipos";
 import { corDaCapa } from "@/lib/diario-capa";
+import { garantirCategorias } from "@/lib/diario-wiki";
+import { carregarDadosCaderno, type DadosCaderno } from "@/lib/diario-caderno";
 
 export type DadosDiario = {
   mesaNome: string;
@@ -37,6 +39,8 @@ export type DadosDiario = {
   somenteLeitura: boolean;
   // Cor da capa do caderno de quem está sendo visto (#rrggbb; a padrão se nunca escolheu).
   capaCor: string;
+  // Categorias, pedaços, relações e o "o que eu sei" (o caderno).
+  caderno: DadosCaderno;
 };
 
 // null = a pessoa não participa da mesa.
@@ -62,10 +66,12 @@ export async function carregarDiario(
 
   // Os personagens dos jogadores ganham página na wiki sozinhos. Falha aqui não derruba o diário.
   await sincronizarPaginasDePersonagens(mesaId).catch(() => {});
+  // Depois delas, para as páginas novas já saírem com categoria.
+  await garantirCategorias(mesaId).catch(() => {});
 
   // O filtro de leitura vai na própria consulta: nota alheia nem sai do banco.
   const filtro = filtroLeituraDiario(acesso);
-  const [mesa, fichas, notas, sessoes, membros, cal, caderno] = await Promise.all([
+  const [mesa, fichas, notas, sessoes, membros, cal, capa] = await Promise.all([
     prisma.mesa.findUniqueOrThrow({ where: { id: mesaId }, select: { nome: true, userId: true } }),
     prisma.diarioFicha.findMany({ where: { mesaId, ...filtro }, orderBy: { criadaEm: "asc" }, include: { retratos: { orderBy: { ordem: "asc" } } } }),
     prisma.diarioNota.findMany({ where: { mesaId, ...filtro }, orderBy: { criadaEm: "desc" } }),
@@ -91,6 +97,8 @@ export async function carregarDiario(
     // Só das páginas que esta pessoa lê; o texto vem junto porque a anotação pode ser de outro autor.
     prisma.diarioWikiNota.findMany({ where: { fichaId: { in: idsFichas } }, include: { nota: true } }),
   ]);
+
+  const caderno = await carregarDadosCaderno(mesaId, acesso, fichas, notas, sessoes);
 
   // Quem escreveu: nome do personagem do jogador; o narrador aparece como tal.
   const autores: Record<string, string> = {};
@@ -160,7 +168,8 @@ export async function carregarDiario(
     marcos: marcos.map((m) => ({ id: m.id, nome: m.nome })),
     autores,
     somenteLeitura,
-    capaCor: corDaCapa(caderno?.capaCor),
+    capaCor: corDaCapa(capa?.capaCor),
+    caderno,
     calendario: cal
       ? {
           config: cal.config,

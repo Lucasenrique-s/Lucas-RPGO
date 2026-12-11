@@ -102,3 +102,83 @@ button.nome-abre-carta:focus-visible .nome-abre-carta-icone {
 .ficha-carta-rodape .ficha-carta-icone:hover {
   color: var(--text-main);
 }
+.ficha-carta-rodape .ficha-carta-icone.ativo {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.ficha-carta-alca {
+  cursor: grab;
+  touch-action: none;
+}
+.ficha-carta-alca:active {
+  cursor: grabbing;
+}
+@media (max-width: 560px) {
+  .ficha-cartas-grade {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 10px;
+  }
+  .ficha-cartas-grade .carta-cena {
+    --escala: 0.5 !important;
+  }
+}
+.ficha-carta-menu {
+  position: relative;
+}
+.ficha-carta-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  min-width: 150px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 30;
+}
+.ficha-carta-popover button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+.ficha-carta-popover button:hover {
+  background: var(--bg-surface, rgba(255, 255, 255, 0.08));
+}
+.ficha-carta-popover button.ativo {
+  color: var(--highlight, var(--accent, #e67e22));
+}
+.ficha-carta-popover button.perigo {
+  color: #e74c3c;
+}
+.ficha-carta-formas {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ficha-carta-pendente {
+  width: 100%;
+  font-size: 0.75rem;
+  color: var(--accent, #e67e22);
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}

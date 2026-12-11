@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useMemo, useState } from "react";
 import Swal from "sweetalert2";
@@ -45,20 +45,20 @@ import {
   revelarFichaDiario,
 } from "./actions";
 
-export const ENTRE = "entre"; // "Entre sessões" (sessaoId nulo)
+export const ENTRE = "entre"; // "Entre sessÃµes" (sessaoId nulo)
 const NOVA_SESSAO = "__nova-sessao__";
 
-// Pede número e título de uma sessão jogada antes do sistema e a registra. Erros do servidor
-// (ex.: "a sessão 7 já está registrada") aparecem dentro do próprio diálogo, sem fechá-lo.
+// Pede nÃºmero e tÃ­tulo de uma sessÃ£o jogada antes do sistema e a registra. Erros do servidor
+// (ex.: "a sessÃ£o 7 jÃ¡ estÃ¡ registrada") aparecem dentro do prÃ³prio diÃ¡logo, sem fechÃ¡-lo.
 export async function registrarSessaoAnterior(mesaId: string, sessoes: SessaoDiarioDTO[]): Promise<SessaoDiarioDTO | null> {
   const sugerido = numeroSugerido(sessoes.map((s) => s.numero));
   const r = await Swal.fire<SessaoDiarioDTO>({
-    title: "Registrar sessão anterior",
+    title: "Registrar sessÃ£o anterior",
     html:
-      `<p style="margin:0 0 12px;font-size:14px;opacity:.8">Uma sessão que vocês jogaram antes de usar o diário. ` +
-      `Ela entra na ordem pelo número, e qualquer um da mesa pode anotar nela.</p>` +
-      `<input id="sa-numero" class="swal2-input" type="number" min="1" max="9999" placeholder="Número da sessão" value="${sugerido ?? ""}">` +
-      `<input id="sa-titulo" class="swal2-input" maxlength="80" placeholder="Título (opcional)">`,
+      `<p style="margin:0 0 12px;font-size:14px;opacity:.8">Uma sessÃ£o que vocÃªs jogaram antes de usar o diÃ¡rio. ` +
+      `Ela entra na ordem pelo nÃºmero, e qualquer um da mesa pode anotar nela.</p>` +
+      `<input id="sa-numero" class="swal2-input" type="number" min="1" max="9999" placeholder="NÃºmero da sessÃ£o" value="${sugerido ?? ""}">` +
+      `<input id="sa-titulo" class="swal2-input" maxlength="80" placeholder="TÃ­tulo (opcional)">`,
     focusConfirm: false,
     showCancelButton: true,
     confirmButtonText: "Registrar",
@@ -70,13 +70,13 @@ export async function registrarSessaoAnterior(mesaId: string, sessoes: SessaoDia
       const numero = Number((document.getElementById("sa-numero") as HTMLInputElement | null)?.value);
       const titulo = (document.getElementById("sa-titulo") as HTMLInputElement | null)?.value ?? "";
       if (!Number.isInteger(numero) || numero < 1 || numero > 9999) {
-        Swal.showValidationMessage("Informe o número da sessão (1 a 9999).");
+        Swal.showValidationMessage("Informe o nÃºmero da sessÃ£o (1 a 9999).");
         return false;
       }
       try {
         return exigir(await criarSessaoAnteriorDiario(mesaId, { numero, titulo })).sessao;
       } catch (e) {
-        Swal.showValidationMessage(e instanceof Error ? e.message : "Falha ao registrar a sessão.");
+        Swal.showValidationMessage(e instanceof Error ? e.message : "Falha ao registrar a sessÃ£o.");
         return false;
       }
     },
@@ -84,8 +84,8 @@ export async function registrarSessaoAnterior(mesaId: string, sessoes: SessaoDia
   return r.isConfirmed && r.value ? r.value : null;
 }
 
-// As sessões do servidor mais as que acabaram de ser registradas aqui (a lista do servidor
-// só chega com a próxima atualização). Mais recente primeiro, como o servidor manda.
+// As sessÃµes do servidor mais as que acabaram de ser registradas aqui (a lista do servidor
+// sÃ³ chega com a prÃ³xima atualizaÃ§Ã£o). Mais recente primeiro, como o servidor manda.
 export function useSessoesComNovas(sessoes: SessaoDiarioDTO[]) {
   const [novas, setNovas] = useState<SessaoDiarioDTO[]>([]);
   const todas = useMemo(
@@ -95,8 +95,8 @@ export function useSessoesComNovas(sessoes: SessaoDiarioDTO[]) {
   return { todas, adicionar: (s: SessaoDiarioDTO) => setNovas((l) => [...l, s]) };
 }
 
-// Escolhe a sessão de uma anotação: as da mesa, "Entre sessões" ou uma sessão anterior ao
-// sistema, que é registrada na hora. `valor` é o id da sessão ou ENTRE.
+// Escolhe a sessÃ£o de uma anotaÃ§Ã£o: as da mesa, "Entre sessÃµes" ou uma sessÃ£o anterior ao
+// sistema, que Ã© registrada na hora. `valor` Ã© o id da sessÃ£o ou ENTRE.
 export function SeletorSessao({
   mesaId,
   sessoes,
@@ -104,16 +104,19 @@ export function SeletorSessao({
   aoMudar,
   aoRegistrar,
   className,
-  rotulo = "Escolher a sessão da anotação",
+  rotulo = "Escolher a sessÃ£o da anotaÃ§Ã£o",
+  extras = [],
 }: {
   mesaId: string;
-  // Já com as sessões novas (useSessoesComNovas).
+  // JÃ¡ com as sessÃµes novas (useSessoesComNovas).
   sessoes: SessaoDiarioDTO[];
   valor: string;
   aoMudar: (valor: string) => void;
   aoRegistrar: (sessao: SessaoDiarioDTO) => void;
   className?: string;
   rotulo?: string;
+  // Outros destinos (o caderno oferece "sobre o arco, escrito depois").
+  extras?: { valor: string; rotulo: string }[];
 }) {
   async function mudou(v: string) {
     if (v !== NOVA_SESSAO) return aoMudar(v);
@@ -130,8 +133,13 @@ export function SeletorSessao({
           {s.ativa ? " (ativa)" : ""}
         </option>
       ))}
-      <option value={ENTRE}>Entre sessões</option>
-      <option value={NOVA_SESSAO}>＋ Registrar sessão anterior…</option>
+      {extras.map((x) => (
+        <option key={x.valor} value={x.valor}>
+          {x.rotulo}
+        </option>
+      ))}
+      <option value={ENTRE}>Entre sessÃµes</option>
+      <option value={NOVA_SESSAO}>ï¼‹ Registrar sessÃ£o anteriorâ€¦</option>
     </select>
   );
 }
@@ -185,11 +193,11 @@ export function NomearSessao({
     <div className="diario-form diario-nota">
       <div className="diario-form-linha">
         <label style={{ flex: "0 0 110px" }}>
-          Número
+          NÃºmero
           <input type="number" min={1} max={9999} value={numero} onChange={(e) => setNumero(e.target.value)} />
         </label>
         <label>
-          Título
+          TÃ­tulo
           <input type="text" maxLength={80} value={titulo} placeholder="A fuga de Enies Lobby" onChange={(e) => setTitulo(e.target.value)} />
         </label>
       </div>
@@ -206,7 +214,7 @@ export function NomearSessao({
 }
 
 
-/* ─── Visibilidade ───────────────────────────────────────── */
+/* â”€â”€â”€ Visibilidade â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 export function SeloVisibilidade({ visibilidade }: { visibilidade: string }) {
   const publica = visibilidade === "publica";
@@ -214,15 +222,15 @@ export function SeloVisibilidade({ visibilidade }: { visibilidade: string }) {
   return (
     <span
       className={`diario-selo${publica ? " diario-selo--publica" : ""}`}
-      title={publica ? "Visível para toda a mesa" : oculta ? "Na wiki, mas só o narrador vê, até revelar" : "Só você e o narrador"}
+      title={publica ? "VisÃ­vel para toda a mesa" : oculta ? "Na wiki, mas sÃ³ o narrador vÃª, atÃ© revelar" : "SÃ³ vocÃª e o narrador"}
     >
-      <i className={`fas ${publica ? "fa-earth-americas" : "fa-lock"}`} /> {publica ? "Pública" : oculta ? "Oculta" : "Privada"}
+      <i className={`fas ${publica ? "fa-earth-americas" : "fa-lock"}`} /> {publica ? "PÃºblica" : oculta ? "Oculta" : "Privada"}
     </span>
   );
 }
 
-// Publica ou volta a privada. Publicar uma ficha com o nome de uma pública que já
-// existe pergunta se é pra mesclar (as menções passam pra pública) ou publicar assim mesmo.
+// Publica ou volta a privada. Publicar uma ficha com o nome de uma pÃºblica que jÃ¡
+// existe pergunta se Ã© pra mesclar (as menÃ§Ãµes passam pra pÃºblica) ou publicar assim mesmo.
 export async function alternarVisibilidadeFicha(
   mesaId: string,
   f: FichaDiarioDTO,
@@ -237,7 +245,7 @@ export async function alternarVisibilidadeFicha(
       const r = await Swal.fire({
         icon: "question",
         title: "Tornar a ficha privada?",
-        text: "Os outros jogadores deixam de vê-la e os editores extras são removidos.",
+        text: "Os outros jogadores deixam de vÃª-la e os editores extras sÃ£o removidos.",
         showCancelButton: true,
         confirmButtonText: "Tornar privada",
         cancelButtonText: "Cancelar",
@@ -253,8 +261,8 @@ export async function alternarVisibilidadeFicha(
     const c = r.conflito;
     const resp = await Swal.fire({
       icon: "question",
-      title: `Já existe “${c.nome}” na área pública`,
-      text: "Mesclar liga as suas menções à ficha pública e guarda o que você sabia como anotação privada. Publicar assim mesmo cria uma segunda ficha.",
+      title: `JÃ¡ existe â€œ${c.nome}â€ na Ã¡rea pÃºblica`,
+      text: "Mesclar liga as suas menÃ§Ãµes Ã  ficha pÃºblica e guarda o que vocÃª sabia como anotaÃ§Ã£o privada. Publicar assim mesmo cria uma segunda ficha.",
       showCancelButton: true,
       showDenyButton: true,
       confirmButtonText: "Mesclar",
@@ -318,8 +326,8 @@ export function EditoresFicha({
       </button>
       {aberto && (
         <div className="diario-editores-painel">
-          <p className="diario-aviso">Além de você e do narrador, quem pode editar esta ficha:</p>
-          {membros.length === 0 && <p className="diario-aviso">Ninguém mais na mesa.</p>}
+          <p className="diario-aviso">AlÃ©m de vocÃª e do narrador, quem pode editar esta ficha:</p>
+          {membros.length === 0 && <p className="diario-aviso">NinguÃ©m mais na mesa.</p>}
           {membros.map((m) => (
             <label key={m.id} className="diario-check">
               <input
@@ -357,12 +365,12 @@ export function NotaCard({
   nota: NotaDiarioDTO;
   contexto: ContextoRico;
   autor: string | null;
-  // A data do jogo em que foi anotada (calendário da mesa).
+  // A data do jogo em que foi anotada (calendÃ¡rio da mesa).
   dataJogo?: string | null;
   podeEditar: boolean;
   aoEditar: () => void;
   aoApagar: () => void;
-  // Só o autor: publica ou volta a privada.
+  // SÃ³ o autor: publica ou volta a privada.
   aoAlternarVisibilidade?: () => void;
 }) {
   return (
@@ -399,10 +407,10 @@ export function NotaCard({
                 <i className={`fas ${nota.visibilidade === "publica" ? "fa-lock" : "fa-earth-americas"}`} />
               </button>
             )}
-            <button type="button" className="diario-btn" onClick={aoEditar} aria-label="Editar anotação">
+            <button type="button" className="diario-btn" onClick={aoEditar} aria-label="Editar anotaÃ§Ã£o">
               <i className="fas fa-pen" />
             </button>
-            <button type="button" className="diario-btn diario-btn--perigo" onClick={aoApagar} aria-label="Apagar anotação">
+            <button type="button" className="diario-btn diario-btn--perigo" onClick={aoApagar} aria-label="Apagar anotaÃ§Ã£o">
               <i className="fas fa-trash" />
             </button>
           </span>
@@ -414,11 +422,11 @@ export function NotaCard({
   );
 }
 
-/* ─── Editor com imagem ──────────────────────────────────── */
+/* â”€â”€â”€ Editor com imagem â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-// Envia a imagem pro Storage (caminho difícil de adivinhar, como os retratos).
+// Envia a imagem pro Storage (caminho difÃ­cil de adivinhar, como os retratos).
 export async function enviarImagem(mesaId: string, meuId: string, arquivo: File): Promise<string> {
-  if (!arquivo.type.startsWith("image/")) throw new Error("Só imagens.");
+  if (!arquivo.type.startsWith("image/")) throw new Error("SÃ³ imagens.");
   if (arquivo.size > 8 * 1024 * 1024) throw new Error("Imagem passa de 8 MB.");
   const ext = (arquivo.type.split("/")[1] ?? "png").replace(/[^a-z0-9]/gi, "").slice(0, 5) || "png";
   const caminho = `diario/${mesaId}/${meuId}/${crypto.randomUUID()}.${ext}`;
@@ -428,8 +436,8 @@ export async function enviarImagem(mesaId: string, meuId: string, arquivo: File)
   return supabase.storage.from("avatars").getPublicUrl(caminho).data.publicUrl;
 }
 
-// Editor rico com imagem: colar (Ctrl+V), arrastar ou o botão "Imagem". Ela
-// entra no ponto do cursor e aparece no próprio editor.
+// Editor rico com imagem: colar (Ctrl+V), arrastar ou o botÃ£o "Imagem". Ela
+// entra no ponto do cursor e aparece no prÃ³prio editor.
 export function EditorComImagem({
   mesaId,
   meuId,
@@ -445,7 +453,7 @@ export function EditorComImagem({
   valor: string;
   onChange: (v: string) => void;
   refs: OpcaoRef[];
-  // O que o `@` e o `[[ ]]` oferecem (páginas, sessões, eventos, calendário).
+  // O que o `@` e o `[[ ]]` oferecem (pÃ¡ginas, sessÃµes, eventos, calendÃ¡rio).
   cfg: ConfigMencao;
   contexto: ContextoRico;
   placeholder: string;
@@ -465,7 +473,7 @@ export function EditorComImagem({
   );
 }
 
-/* ─── Formulário de anotação ─────────────────────────────── */
+/* â”€â”€â”€ FormulÃ¡rio de anotaÃ§Ã£o â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 export function NotaForm({
   mesaId,
@@ -501,7 +509,7 @@ export function NotaForm({
   async function salvar() {
     setSalvando(true);
     try {
-      // `#tag` no texto e "! " no começo valem como tag e importante.
+      // `#tag` no texto e "! " no comeÃ§o valem como tag e importante.
       const a = extrairAtalhos(corpo);
       const dados = {
         titulo,
@@ -522,9 +530,9 @@ export function NotaForm({
 
   return (
     <div className="diario-form">
-      <h2>{inicial ? "Editar anotação" : "Nova anotação"}</h2>
+      <h2>{inicial ? "Editar anotaÃ§Ã£o" : "Nova anotaÃ§Ã£o"}</h2>
       <label>
-        Título (opcional)
+        TÃ­tulo (opcional)
         <input type="text" maxLength={80} value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder="Ex.: O mapa de Alabasta" />
       </label>
       <EditorComImagem
@@ -535,15 +543,15 @@ export function NotaForm({
         refs={refs}
         cfg={cfg}
         contexto={contexto}
-        placeholder="O que aconteceu? (@ menciona uma página · [[ ]] liga a um tempo)"
+        placeholder="O que aconteceu? (@ menciona uma pÃ¡gina Â· [[ ]] liga a um tempo)"
       />
       <div className="diario-form-linha">
         <label>
-          Sessão
+          SessÃ£o
           <SeletorSessao mesaId={mesaId} sessoes={todasSessoes} valor={sessao} aoMudar={setSessao} aoRegistrar={adicionarSessao} />
         </label>
         <label>
-          Tags (separadas por vírgula)
+          Tags (separadas por vÃ­rgula)
           <input type="text" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="pista, mapa" />
         </label>
       </div>
@@ -567,13 +575,13 @@ export function NotaForm({
   );
 }
 
-/* ─── Fichas ─────────────────────────────────────────────── */
+/* â”€â”€â”€ Fichas â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-// Edita a página: o autor, ou (na pública) o narrador e os editores que o autor escolheu.
+// Edita a pÃ¡gina: o autor, ou (na pÃºblica) o narrador e os editores que o autor escolheu.
 const souAutorOuEditor = (f: FichaDiarioDTO, meuId: string, ehNarrador: boolean) =>
   f.autorId === meuId || (f.visibilidade === "publica" && (ehNarrador || f.editores.includes(meuId)));
 
-/* ─── Retratos: vários, com legenda ──────────────────────── */
+/* â”€â”€â”€ Retratos: vÃ¡rios, com legenda â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 function GaleriaRetratos({
   mesaId,
@@ -647,7 +655,7 @@ function GaleriaRetratos({
           type="text"
           maxLength={120}
           defaultValue={atual.legenda}
-          placeholder="Legenda (ex.: cartaz · Sessão 8)"
+          placeholder="Legenda (ex.: cartaz Â· SessÃ£o 8)"
           aria-label="Legenda do retrato"
           onBlur={(e) => e.target.value !== atual.legenda && void mudar(atual.id, { legenda: e.target.value })}
         />
@@ -663,7 +671,7 @@ function GaleriaRetratos({
         ))}
         {podeEditar && (
           <label className="diario-miniatura-mais" title="Adicionar retrato">
-            {enviando ? "…" : "+"}
+            {enviando ? "â€¦" : "+"}
             <input
               type="file"
               accept="image/*"
@@ -694,7 +702,7 @@ function GaleriaRetratos({
   );
 }
 
-/* ─── Relações com outras páginas ────────────────────────── */
+/* â”€â”€â”€ RelaÃ§Ãµes com outras pÃ¡ginas â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 function RelacoesFicha({
   mesaId,
@@ -731,7 +739,7 @@ function RelacoesFicha({
   if (de.length === 0 && para.length === 0 && !podeEditar) return null;
   return (
     <>
-      <h3 className="diario-grupo-titulo">Relações</h3>
+      <h3 className="diario-grupo-titulo">RelaÃ§Ãµes</h3>
       {membros.length > 0 && (
         <p className="diario-aviso">
           Membros:{" "}
@@ -756,11 +764,11 @@ function RelacoesFicha({
                   {f.nome}
                 </button>
               ) : (
-                <span className="desc-mencao desc-mencao--vazia">página que não existe</span>
+                <span className="desc-mencao desc-mencao--vazia">pÃ¡gina que nÃ£o existe</span>
               )}
               {podeEditar && (
-                <button type="button" className="diario-link" onClick={() => void tirar(r.id)} aria-label="Remover relação">
-                  ×
+                <button type="button" className="diario-link" onClick={() => void tirar(r.id)} aria-label="Remover relaÃ§Ã£o">
+                  Ã—
                 </button>
               )}
             </div>
@@ -775,7 +783,7 @@ function RelacoesFicha({
                 <button type="button" className={`${classe(f)} diario-mencao-botao`} onClick={() => aoAbrirFicha(f.id)}>
                   {f.nome}
                 </button>
-                <span>{r.verbo} esta página</span>
+                <span>{r.verbo} esta pÃ¡gina</span>
               </div>
             ) : null;
           })}
@@ -785,300 +793,6 @@ function RelacoesFicha({
   );
 }
 
-export function FichaDetalhe({
-  mesaId,
-  meuId,
-  ficha,
-  notas,
-  sessoes,
-  fichas,
-  mencoes,
-  relacoes,
-  contexto,
-  nomeAutor,
-  mostrarAutor,
-  aoEditarFicha,
-  aoEditarNota,
-  aoMudou,
-  aoAtualizar,
-  aoAbrirFicha,
-  ehNarrador,
-  membros,
-  somenteLeitura = false,
-  aoPublicar,
-  aoVerNaWiki,
-}: {
-  mesaId: string;
-  meuId: string;
-  ficha: FichaDiarioDTO | null;
-  notas: NotaDiarioDTO[];
-  sessoes: SessaoDiarioDTO[];
-  fichas: FichaDiarioDTO[];
-  mencoes: MencaoDiarioDTO[];
-  relacoes: RelacaoDTO[];
-  contexto: ContextoRico;
-  nomeAutor: (id: string) => string;
-  mostrarAutor: boolean;
-  aoEditarFicha: (f: FichaDiarioDTO) => void;
-  aoEditarNota: (n: NotaDiarioDTO) => void;
-  // Apagou: fecha o painel e recarrega.
-  aoMudou: () => void;
-  // Mudou visibilidade ou editores: só recarrega.
-  aoAtualizar: () => void;
-  aoAbrirFicha: (id: string) => void;
-  ehNarrador: boolean;
-  membros: { id: string; nome: string }[];
-  // Sem editar, apagar nem publicar (narrador vendo o diário de um jogador).
-  somenteLeitura?: boolean;
-  // Abre o diálogo de publicar na wiki (escolher as anotações que vão junto).
-  aoPublicar: (f: FichaDiarioDTO) => void;
-  aoVerNaWiki: (id: string) => void;
-}) {
-  // Linha do tempo: as anotações que mencionam a ficha, agrupadas por sessão.
-  const grupos = useMemo(() => {
-    if (!ficha) return [];
-    // Quem cita a ficha vem da tabela de menções (já filtrada pelo servidor).
-    const idsQueCitam = new Set(
-      mencoes.filter((m) => m.alvoTipo === "ficha" && m.alvoId === ficha.id && m.origemTipo === "nota").map((m) => m.origemId),
-    );
-    const citam = notas.filter((n) => idsQueCitam.has(n.id));
-    const porSessao = new Map<string, NotaDiarioDTO[]>();
-    for (const n of citam) {
-      const k = n.sessaoId ?? ENTRE;
-      porSessao.set(k, [...(porSessao.get(k) ?? []), n]);
-    }
-    const ordem = [...sessoes.map((s) => s.id), ENTRE];
-    return ordem
-      .filter((k) => porSessao.has(k))
-      .map((k) => ({
-        id: k,
-        rotulo: k === ENTRE ? "Entre sessões" : rotuloSessao(sessoes.find((s) => s.id === k)!),
-        notas: porSessao.get(k)!.sort((a, b) => a.criadaEm.localeCompare(b.criadaEm)),
-      }));
-  }, [ficha, notas, sessoes, mencoes]);
-
-  // "Visto pela última vez": a sessão mais recente com anotação que cita a ficha.
-  const vistoPorUltimo = useMemo(() => {
-    const comSessao = grupos.filter((g) => g.id !== ENTRE);
-    if (comSessao.length === 0) return null;
-    const ordenadas = comSessao
-      .map((g) => sessoes.find((s) => s.id === g.id))
-      .filter((s): s is SessaoDiarioDTO => !!s)
-      .sort((a, b) => b.iniciadaEm.localeCompare(a.iniciadaEm));
-    return ordenadas[0] ?? null;
-  }, [grupos, sessoes]);
-
-  // "Citada junto com": outras fichas mencionadas nas mesmas anotações, mais frequentes primeiro.
-  const juntoCom = useMemo(() => {
-    if (!ficha) return [];
-    const notasQueCitam = new Set(grupos.flatMap((g) => g.notas.map((n) => n.id)));
-    const cont = new Map<string, number>();
-    for (const m of mencoes) {
-      if (m.origemTipo === "nota" && m.alvoTipo === "ficha" && m.alvoId !== ficha.id && notasQueCitam.has(m.origemId)) {
-        cont.set(m.alvoId, (cont.get(m.alvoId) ?? 0) + 1);
-      }
-    }
-    return [...cont.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .flatMap(([id]) => fichas.find((f) => f.id === id) ?? []);
-  }, [ficha, grupos, mencoes, fichas]);
-
-  // Galeria: toda imagem do resumo e das anotações que citam a ficha.
-  const galeria = useMemo(() => {
-    if (!ficha) return [];
-    const vistas = new Set<string>();
-    const out: { url: string; legenda: string }[] = [];
-    const textos = [ficha.resumo, ...grupos.flatMap((g) => g.notas.map((n) => n.corpo))];
-    for (const t of textos) {
-      for (const im of imagensDeRica(t)) {
-        if (!vistas.has(im.url)) {
-          vistas.add(im.url);
-          out.push(im);
-        }
-      }
-    }
-    return out;
-  }, [ficha, grupos]);
-  const [zoom, setZoom] = useState<{ url: string; legenda: string } | null>(null);
-
-  if (!ficha) return <p className="diario-vazio">Ficha não encontrada.</p>;
-  const tipo = TIPOS_FICHA.find((t) => t.id === ficha.tipo);
-  const campos = ficha.campos;
-  const souAutor = ficha.autorId === meuId;
-  const publica = ficha.visibilidade === "publica";
-  // Editar: o autor; na pública, também o narrador e os editores que o autor escolheu.
-  const podeEditar = !somenteLeitura && (souAutor || (publica && (ehNarrador || ficha.editores.includes(meuId))));
-  const podeApagar = !somenteLeitura && (souAutor || (publica && ehNarrador));
-
-  return (
-    <>
-      <div className="diario-ficha-cab">
-        <GaleriaRetratos mesaId={mesaId} meuId={meuId} ficha={ficha} podeEditar={!somenteLeitura && (souAutorOuEditor(ficha, meuId, ehNarrador))} aoAtualizar={aoAtualizar} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={{ marginBottom: 2 }}>{ficha.nome}</h2>
-          <div className="diario-chips">
-            <span className="diario-chip">
-              <i className={`fas ${iconeDoTipo(ficha.tipo)}`} /> {tipo?.nome}
-            </span>
-            {campos.status && <span className="diario-chip">{campos.status}</span>}
-            {campos.relacao && <span className="diario-chip">{campos.relacao}</span>}
-            {campos.visto && (
-              <span className="diario-chip">
-                <i className="fas fa-location-dot" /> {campos.visto}
-              </span>
-            )}
-            {(mostrarAutor || !souAutor) && <span className="diario-chip">por {nomeAutor(ficha.autorId)}</span>}
-            <SeloVisibilidade visibilidade={ficha.visibilidade} />
-          </div>
-          {ficha.apelidos.length > 0 && <p className="diario-aviso">Também: {ficha.apelidos.join(", ")}</p>}
-          {vistoPorUltimo && (
-            <p className="diario-aviso">
-              <i className="fas fa-eye" /> Visto pela última vez: {rotuloSessao(vistoPorUltimo)}
-            </p>
-          )}
-        </div>
-        <div className="diario-nota-acoes">
-          {podeEditar && (
-            <button type="button" className="diario-btn" onClick={() => aoEditarFicha(ficha)} aria-label="Editar ficha">
-              <i className="fas fa-pen" />
-            </button>
-          )}
-          {podeApagar && (
-            <button
-              type="button"
-              className="diario-btn diario-btn--perigo"
-              aria-label="Apagar ficha"
-              onClick={async () => {
-                if (!(await confirmar(`Apagar “${ficha.nome}”?`))) return;
-                try {
-                  exigir(await apagarFichaDiario(mesaId, ficha.id));
-                  aoMudou();
-                } catch (e) {
-                  avisar(e instanceof Error ? e.message : "Falha ao apagar.");
-                }
-              }}
-            >
-              <i className="fas fa-trash" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {souAutor && !somenteLeitura && (
-        <div className="diario-visibilidade">
-          {ficha.visibilidade === "oculta" && ehNarrador && (
-            <button
-              type="button"
-              className="diario-btn diario-btn--primario"
-              onClick={async () => {
-                try {
-                  exigir(await revelarFichaDiario(mesaId, ficha.id));
-                  aoAtualizar();
-                } catch (e) {
-                  avisar(e instanceof Error ? e.message : "Falha ao revelar.");
-                }
-              }}
-            >
-              <i className="fas fa-earth-americas" /> Revelar à mesa
-            </button>
-          )}
-          <button
-            type="button"
-            className="diario-btn"
-            onClick={() =>
-              publica || ficha.visibilidade === "oculta"
-                ? void alternarVisibilidadeFicha(mesaId, ficha, (id) => (id ? aoAbrirFicha(id) : aoAtualizar()))
-                : aoPublicar(ficha)
-            }
-          >
-            <i className={`fas ${publica || ficha.visibilidade === "oculta" ? "fa-lock" : "fa-earth-americas"}`} />{" "}
-            {publica || ficha.visibilidade === "oculta" ? "Tornar privada" : "Publicar para a mesa"}
-          </button>
-          {publica && (
-            <button type="button" className="diario-btn" onClick={() => aoVerNaWiki(ficha.id)}>
-              <i className="fas fa-book-open" /> Ver na wiki
-            </button>
-          )}
-          {publica && <EditoresFicha key={ficha.editores.join(",")} mesaId={mesaId} ficha={ficha} membros={membros} aoSalvar={aoAtualizar} />}
-        </div>
-      )}
-
-      {ficha.resumo ? <DescricaoRica texto={ficha.resumo} contexto={contexto} /> : <p className="diario-aviso">Sem biografia ainda.</p>}
-
-      <RelacoesFicha
-        mesaId={mesaId}
-        ficha={ficha}
-        fichas={fichas}
-        relacoes={relacoes}
-        podeEditar={!somenteLeitura && souAutorOuEditor(ficha, meuId, ehNarrador)}
-        aoAbrirFicha={aoAbrirFicha}
-        aoAtualizar={aoAtualizar}
-      />
-
-      {galeria.length > 0 && (
-        <>
-          <h3 className="diario-grupo-titulo">Galeria ({galeria.length})</h3>
-          <div className="diario-galeria">
-            {galeria.map((im) => (
-              <button key={im.url} type="button" className="diario-galeria-item" onClick={() => setZoom(im)} title={im.legenda || "Ampliar"}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={im.url} alt={im.legenda} loading="lazy" />
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      {zoom && (
-        <div className="diario-zoom" onClick={() => setZoom(null)} role="dialog" aria-label="Imagem ampliada">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={zoom.url} alt={zoom.legenda} />
-        </div>
-      )}
-
-      {juntoCom.length > 0 && (
-        <>
-          <h3 className="diario-grupo-titulo">Citada junto com</h3>
-          <div className="diario-chips">
-            {juntoCom.map((f) => (
-              <button key={f.id} type="button" className="diario-chip diario-chip--botao" onClick={() => aoAbrirFicha(f.id)}>
-                <i className={`fas ${iconeDoTipo(f.tipo)}`} /> {f.nome}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      <h3 className="diario-grupo-titulo">Linha do tempo</h3>
-      {grupos.length === 0 && <p className="diario-aviso">Nenhuma anotação menciona esta ficha. Use @ numa anotação.</p>}
-      {grupos.map((g) => (
-        <div key={g.id}>
-          <h4 className="diario-grupo-titulo">{g.rotulo}</h4>
-          {g.notas.map((n) => (
-            <NotaCard
-              key={n.id}
-              nota={n}
-              contexto={contexto}
-              autor={mostrarAutor ? nomeAutor(n.autorId) : null}
-              podeEditar={!somenteLeitura && n.autorId === meuId}
-              aoAlternarVisibilidade={!somenteLeitura && n.autorId === meuId ? () => void alternarVisibilidadeNota(mesaId, n, aoAtualizar) : undefined}
-              aoEditar={() => aoEditarNota(n)}
-              aoApagar={async () => {
-                if (!(await confirmar("Apagar esta anotação?"))) return;
-                try {
-                  exigir(await apagarNotaDiario(mesaId, n.id));
-                  aoMudou();
-                } catch (e) {
-                  avisar(e instanceof Error ? e.message : "Falha ao apagar.");
-                }
-              }}
-            />
-          ))}
-        </div>
-      ))}
-    </>
-  );
-}
 
 export function FichaForm({
   mesaId,
@@ -1105,7 +819,7 @@ export function FichaForm({
   const [campos, setCampos] = useState<CamposFicha>(inicial?.campos ?? {});
   const [resumo, setResumo] = useState(inicial?.resumo ?? "");
   const [salvando, setSalvando] = useState(false);
-  // O resumo só enxerga as outras fichas (não ela mesma, que ainda pode nem existir).
+  // O resumo sÃ³ enxerga as outras fichas (nÃ£o ela mesma, que ainda pode nem existir).
   const refsSemEla = useMemo(() => refs.filter((r) => !(r.tipo === "ficha" && r.id === inicial?.id)), [refs, inicial]);
 
   async function salvar() {
@@ -1152,7 +866,7 @@ export function FichaForm({
           <input type="text" maxLength={80} value={nome} onChange={(e) => setNome(e.target.value)} autoFocus />
         </label>
         <label>
-          Apelidos (vírgula)
+          Apelidos (vÃ­rgula)
           <input type="text" value={apelidos} onChange={(e) => setApelidos(e.target.value)} />
         </label>
       </div>
@@ -1160,7 +874,7 @@ export function FichaForm({
         <label>
           Status
           <select value={campos.status ?? ""} onChange={(e) => setCampos({ ...campos, status: e.target.value || undefined })}>
-            <option value="">—</option>
+            <option value="">â€”</option>
             {STATUS_FICHA.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -1169,9 +883,9 @@ export function FichaForm({
           </select>
         </label>
         <label>
-          Relação
+          RelaÃ§Ã£o
           <select value={campos.relacao ?? ""} onChange={(e) => setCampos({ ...campos, relacao: e.target.value || undefined })}>
-            <option value="">—</option>
+            <option value="">â€”</option>
             {RELACAO_FICHA.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -1189,7 +903,7 @@ export function FichaForm({
           />
         </label>
       </div>
-      <p className="diario-aviso">Os retratos (vários, com legenda) ficam na página da pessoa ou do lugar.</p>
+      <p className="diario-aviso">Os retratos (vÃ¡rios, com legenda) ficam na pÃ¡gina da pessoa ou do lugar.</p>
       <label>
         Biografia: o que se sabe
         <EditorComImagem
@@ -1200,7 +914,7 @@ export function FichaForm({
           refs={refsSemEla}
           cfg={cfg}
           contexto={contexto}
-          placeholder="Escreva como preferir: quem é, o que já aconteceu, tudo o que se sabe. (@ menciona, cole imagens)"
+          placeholder="Escreva como preferir: quem Ã©, o que jÃ¡ aconteceu, tudo o que se sabe. (@ menciona, cole imagens)"
         />
       </label>
       <div className="diario-form-acoes">

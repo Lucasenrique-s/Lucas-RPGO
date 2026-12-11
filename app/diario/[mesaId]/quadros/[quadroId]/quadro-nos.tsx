@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Handle, NodeResizer, NodeToolbar, Position, type Node, type NodeProps } from "@xyflow/react";
 import { corDaPessoa } from "@/lib/diario-quadro-presenca";
 import { TIPOS_FICHA, dataDaSessao, rotuloSessao } from "@/lib/diario-tipos";
-import { CORES_CARTAO, CORES_TEXTO, FONTE_MAX, FONTE_MIN, FONTE_PADRAO, type Alinhamento, type CartaoDTO } from "@/lib/diario-quadro-tipos";
+import { CORES_CARTAO, CORES_TEXTO, FONTE_MAX, FONTE_MIN, FONTE_PADRAO, type Alinhamento, type CartaoDTO, type StatusTeoria } from "@/lib/diario-quadro-tipos";
+import { STATUS_TEORIA, resolverVisualCategoria } from "@/lib/diario/quadro-cartoes";
 import { useQuadro, type NoCartao } from "./quadro-contexto";
 
 const NOME_COR: Record<string, string> = {
@@ -21,11 +22,12 @@ const NOME_ALINHAMENTO: Record<Alinhamento, string> = { esquerda: "Alinhar à es
 const ICONE_ALINHAMENTO: Record<Alinhamento, string> = { esquerda: "fa-align-left", centro: "fa-align-center", direita: "fa-align-right" };
 const CSS_ALINHAMENTO: Record<Alinhamento, "left" | "center" | "right"> = { esquerda: "left", centro: "center", direita: "right" };
 
-// Tamanho, alinhamento e negrito do texto de um cartão (a cor vai por data-cor-texto, que aponta pro tema).
+// Tamanho, alinhamento, negrito e itálico do texto de um cartão (a cor vai por data-cor-texto, que aponta pro tema).
 const estiloTexto = (c: CartaoDTO): React.CSSProperties => ({
   fontSize: `${c.fonte ?? FONTE_PADRAO[c.tipo]}px`,
   textAlign: CSS_ALINHAMENTO[c.alinhamento],
   fontWeight: c.negrito ? 700 : 400,
+  fontStyle: c.italico ? "italic" : "normal",
 });
 
 const tipoDaPagina = (t: string) => TIPOS_FICHA.find((x) => x.id === t);
@@ -160,6 +162,9 @@ function FormatoDoTexto({ cartao }: { cartao: CartaoDTO }) {
       <span className="qn-fmt-grupo">
         <button type="button" className={`qn-mb-btn qn-mb-btn--texto${cartao.negrito ? " qn-mb-btn--on" : ""}`} title="Negrito" aria-label="Negrito" aria-pressed={cartao.negrito} onClick={() => ctx.formatar([cartao.id], { negrito: !cartao.negrito })}>
           <b>B</b>
+        </button>
+        <button type="button" className={`qn-mb-btn qn-mb-btn--texto${cartao.italico ? " qn-mb-btn--on" : ""}`} title="Itálico" aria-label="Itálico" aria-pressed={cartao.italico} onClick={() => ctx.formatar([cartao.id], { italico: !cartao.italico })}>
+          <i>I</i>
         </button>
       </span>
       <span className="qn-fmt-grupo" role="group" aria-label="Alinhamento">
@@ -310,10 +315,30 @@ function Alfinete({ cartao, selected, rotulo, cor, editavel }: { cartao: CartaoD
   );
 }
 
-// A imagem de fundo do quadro (o mapa). Fica atrás de tudo e não se mexe nem se seleciona.
-export function MapaNo({ data }: NodeProps<Node<{ url: string }>>) {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img className="qn-mapa" src={data.url} alt="Mapa do quadro" draggable={false} />;
+// Cartão de mapa (ou imagem de fundo legada).
+export function MapaNo({ data, selected }: NodeProps<Node<{ url?: string; cartao?: CartaoDTO }>>) {
+  const c = data.cartao;
+  if (!c) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className="qn-mapa" src={data.url} alt="Mapa do quadro" draggable={false} />;
+  }
+  return (
+    <div className="qn qn-imagem qn-mapa-cartao" data-selecionado={selected || undefined} data-autor={corDaPessoa(c.autorId)}>
+      <Redimensionar cartao={c} selected={selected} proporcional min={[180, 120]} />
+      <MiniBarra cartao={c} comCor={false} />
+      <div className="qn-imagem-moldura">
+        {c.url && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={c.url} alt={c.texto || "Mapa"} draggable={false} />
+        )}
+      </div>
+      <span className="qn-mapa-selo">
+        <i className="fas fa-map" aria-hidden /> {c.texto || "Mapa"}
+      </span>
+      <Alcas />
+      <Selos cartao={c} />
+    </div>
+  );
 }
 
 function Autor({ cartao }: { cartao: CartaoDTO }) {
@@ -436,21 +461,122 @@ function Referencia({ cartao, selected, icone, titulo, previa, rodape, foto, sem
   );
 }
 
+const ROTULO_STATUS_TEORIA: Record<StatusTeoria, string> = {
+  aberta: "Aberta",
+  confirmada: "Confirmada",
+  descartada: "Descartada",
+};
+
+export function TeoriaNo({ data, selected }: NodeProps<NoCartao>) {
+  const c = data.cartao;
+  const ctx = useQuadro();
+  const editando = ctx.editandoId === c.id;
+  const status: StatusTeoria = c.status ?? "aberta";
+  const votos = c.votos ?? { saldo: 0, positivos: 0, negativos: 0, meuVoto: 0 };
+
+  const proximoStatus = () => {
+    const idx = STATUS_TEORIA.indexOf(status);
+    ctx.mudarStatusTeoria(c.id, STATUS_TEORIA[(idx + 1) % STATUS_TEORIA.length]);
+  };
+
+  return (
+    <div
+      className={`qn qn-postit qn-teoria qn-teoria--${status}${c.oculto ? " qn-oculto" : ""}${ctx.ligandoDe === c.id ? " qn-ligando" : ""}`}
+      data-cor={c.cor}
+      data-selecionado={selected || undefined}
+      data-autor={corDaPessoa(c.autorId)}
+      onDoubleClick={(e) => {
+        if (!ctx.podeEditar) return;
+        e.stopPropagation();
+        ctx.editar(c.id);
+      }}
+    >
+      <MiniBarra cartao={c} comCor />
+      <Redimensionar cartao={c} selected={selected} min={[170, 120]} />
+      <div className="qn-teoria-topo nodrag nopan">
+        <span className="qn-teoria-selo">
+          <i className="fas fa-lightbulb" aria-hidden /> Teoria
+        </span>
+        {ctx.podeEditar ? (
+          <button
+            type="button"
+            className={`qn-teoria-status qn-teoria-status--${status}`}
+            title="Clique para alternar o estado da teoria"
+            onClick={(e) => {
+              e.stopPropagation();
+              proximoStatus();
+            }}
+          >
+            {ROTULO_STATUS_TEORIA[status]}
+          </button>
+        ) : (
+          <span className={`qn-teoria-status qn-teoria-status--${status}`}>{ROTULO_STATUS_TEORIA[status]}</span>
+        )}
+      </div>
+      {editando ? (
+        <TextoEditavel cartao={c} classe="qn-postit-texto" placeholder="Escreva uma teoria…" />
+      ) : (
+        <div className="qn-postit-texto" style={estiloTexto(c)} data-cor-texto={c.corTexto}>
+          {c.texto || <span className="qn-placeholder">Escreva uma teoria…</span>}
+        </div>
+      )}
+      <div className="qn-teoria-votos nodrag nopan">
+        <button
+          type="button"
+          className={`qn-voto${votos.meuVoto === 1 ? " qn-voto--sim" : ""}`}
+          title="Concordar com a teoria"
+          aria-label="Concordar com a teoria"
+          aria-pressed={votos.meuVoto === 1}
+          disabled={!ctx.podeEditar}
+          onClick={(e) => {
+            e.stopPropagation();
+            ctx.votarTeoria(c.id, 1);
+          }}
+        >
+          <i className="fas fa-thumbs-up" aria-hidden />
+          <span>{votos.positivos}</span>
+        </button>
+        <span className="qn-voto-saldo" title="Saldo de votos">
+          {votos.saldo > 0 ? `+${votos.saldo}` : votos.saldo}
+        </span>
+        <button
+          type="button"
+          className={`qn-voto${votos.meuVoto === -1 ? " qn-voto--nao" : ""}`}
+          title="Discordar da teoria"
+          aria-label="Discordar da teoria"
+          aria-pressed={votos.meuVoto === -1}
+          disabled={!ctx.podeEditar}
+          onClick={(e) => {
+            e.stopPropagation();
+            ctx.votarTeoria(c.id, -1);
+          }}
+        >
+          <i className="fas fa-thumbs-down" aria-hidden />
+          <span>{votos.negativos}</span>
+        </button>
+      </div>
+      <Alcas />
+      <Selos cartao={c} />
+    </div>
+  );
+}
+
 export function PaginaNo({ data, selected }: NodeProps<NoCartao>) {
   const c = data.cartao;
   const ctx = useQuadro();
   const p = c.refId ? ctx.paginas.get(c.refId) : undefined;
   const t = p ? tipoDaPagina(p.tipo) : undefined;
-  if (c.formato === "alfinete") return <Alfinete cartao={c} selected={selected} rotulo={p ? p.nome : "Página sem acesso"} cor={t?.cor} />;
+  const vis = p ? resolverVisualCategoria(p.categoriaId, ctx.categorias, t ? { nome: t.nome, icone: t.icone, cor: t.cor } : undefined) : undefined;
+  if (c.formato === "alfinete") return <Alfinete cartao={c} selected={selected} rotulo={p ? p.nome : "Página sem acesso"} cor={vis?.cor} />;
   return (
     <Referencia
       cartao={c}
       selected={selected}
-      icone={t?.icone ?? "fa-lock"}
-      corIcone={t?.cor}
+      icone={vis?.icone ?? "fa-lock"}
+      corIcone={vis?.cor}
       titulo={p ? p.nome : "Página sem acesso"}
       previa={p ? p.previa : "Ela foi apagada ou é privada de outra pessoa."}
-      rodape={p ? (t?.nome ?? "Página") + (p.visibilidade === "oculta" ? " · só narrador" : "") : undefined}
+      rodape={p ? (vis?.nome ?? "Página") + (p.visibilidade === "oculta" ? " · só narrador" : "") : undefined}
       foto={p?.fotoUrl}
       semAcesso={!p}
     />

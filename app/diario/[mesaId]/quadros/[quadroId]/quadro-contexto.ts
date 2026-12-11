@@ -5,17 +5,20 @@ import type { Edge, Node } from "@xyflow/react";
 import type {
   Alinhamento,
   CartaoDTO,
+  CategoriaVisual,
   CorTexto,
   CorCartao,
   LigacaoDTO,
   RefNotaDTO,
   RefPaginaDTO,
   RefSessaoDTO,
+  StatusTeoria,
 } from "@/lib/diario-quadro-tipos";
+import type { ValorVoto } from "@/lib/diario/quadro-cartoes";
 import type { DadosLigacao } from "../../quadro-acoes";
 
 // O que a mini-barra muda no texto de um cartão (fonte nula volta ao tamanho padrão do tipo).
-export type FormatoTexto = { fonte?: number | null; alinhamento?: Alinhamento; corTexto?: CorTexto; negrito?: boolean };
+export type FormatoTexto = { fonte?: number | null; alinhamento?: Alinhamento; corTexto?: CorTexto; negrito?: boolean; italico?: boolean };
 
 export type DadosNo = { cartao: CartaoDTO } & Record<string, unknown>;
 export type NoCartao = Node<DadosNo>;
@@ -29,8 +32,11 @@ export type CtxQuadro = {
   podeEditar: boolean;
   autores: Record<string, string>;
   paginas: Map<string, RefPaginaDTO>;
+  categorias: Map<string, CategoriaVisual>;
   notas: Map<string, RefNotaDTO>;
   sessoes: Map<string, RefSessaoDTO>;
+  votarTeoria: (id: string, valor: ValorVoto) => void;
+  mudarStatusTeoria: (id: string, status: StatusTeoria) => void;
   // Cartão em edição de texto (só um por vez).
   editandoId: string | null;
   editar: (id: string | null) => void;
@@ -55,6 +61,9 @@ export type CtxQuadro = {
   atualizarLigacao: (id: string, dados: DadosLigacao) => void;
   apagarLigacao: (id: string) => void;
   selecionarLigacao: (id: string) => void;
+  promoverParaFato: (id: string) => void;
+  podePromoverParaFato: (deId: string, paraId: string) => boolean;
+  ehFatoWiki: (id: string) => boolean;
   // Origem escolhida na ferramenta "Ligação" (clicar num cartão e depois noutro).
   ligandoDe: string | null;
 };

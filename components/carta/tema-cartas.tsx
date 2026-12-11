@@ -18,6 +18,12 @@ function ler(): TemaCartas {
   }
 }
 
+export function aplicarTemaCartasSalvo() {
+  if (typeof document !== "undefined") {
+    document.body.dataset.cartasTema = ler();
+  }
+}
+
 export function useTemaCartas(): [TemaCartas, (t: TemaCartas) => void] {
   const tema = useSyncExternalStore(
     (avisar) => {
@@ -43,10 +49,10 @@ export function AlternarTemaCartas({ className = "visao-alternar" }: { className
   const [tema, setTema] = useTemaCartas();
   return (
     <div className={className} role="group" aria-label="Cor das cartas">
-      <button type="button" aria-pressed={tema === "papel"} onClick={() => setTema("papel")} title="Cartas em papel claro">
-        <i className="fas fa-scroll" /> Papel
+      <button type="button" aria-pressed={tema === "papel"} onClick={() => setTema("papel")} title="Cartas com fundo branco">
+        <i className="fas fa-scroll" /> Branco
       </button>
-      <button type="button" aria-pressed={tema === "ficha"} onClick={() => setTema("ficha")} title="Cartas nas cores do tema">
+      <button type="button" aria-pressed={tema === "ficha"} onClick={() => setTema("ficha")} title="Cartas nas cores do seu tema">
         <i className="fas fa-palette" /> Tema
       </button>
     </div>

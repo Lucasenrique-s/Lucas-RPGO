@@ -162,7 +162,7 @@
 }
 
 /* ─── Cores dos cartões: nomes que apontam pro tema ─────────────────────── */
-[data-cor="amarelo"] { --c: var(--color-bonus); }
+[data-cor="amarelo"] { --c: #eab308; }
 [data-cor="rosa"] { --c: color-mix(in srgb, var(--danger) 60%, var(--color-livre)); }
 [data-cor="verde"] { --c: var(--color-success); }
 [data-cor="azul"] { --c: var(--info); }
@@ -527,9 +527,8 @@
   outline-offset: 3px;
 }
 .qn-placeholder {
-  color: var(--text-sec);
+  color: color-mix(in srgb, var(--text-main) 58%, transparent);
   font-style: italic;
-  opacity: 0.8;
 }
 .qn-entrada {
   box-sizing: border-box;
@@ -549,7 +548,7 @@
   right: 9px;
   bottom: 5px;
   font-size: 0.66rem;
-  color: color-mix(in srgb, var(--text-main) 55%, transparent);
+  color: color-mix(in srgb, var(--text-main) 72%, transparent);
   pointer-events: none;
 }
 
@@ -558,10 +557,14 @@
   display: flex;
   flex-direction: column;
   padding: 12px 12px 22px;
-  background: color-mix(in srgb, var(--c) 30%, var(--bg-card));
-  border: 1px solid color-mix(in srgb, var(--c) 60%, var(--border));
-  border-radius: 6px;
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--text-main) 16%, transparent);
+  background: color-mix(in srgb, var(--c) 24%, var(--bg-card));
+  border: 1px solid color-mix(in srgb, var(--c) 55%, var(--border));
+  border-radius: 8px;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--text-main) 14%, transparent);
+}
+[data-cor="amarelo"].qn-postit {
+  background: color-mix(in srgb, #facc15 26%, var(--bg-card));
+  border-color: color-mix(in srgb, #ca8a04 55%, var(--border));
 }
 .qn-postit-texto {
   flex: 1;
@@ -1762,4 +1765,314 @@
   .ql-rotulo {
     display: none;
   }
+}
+
+
+/* ─── Cartão de Teoria (Subetapa 4a) ────────────────────────────────────── */
+.qn-teoria {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.qn-teoria--descartada {
+  opacity: 0.72;
+}
+.qn-teoria-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.72rem;
+}
+.qn-teoria-selo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: var(--text-sec);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.qn-teoria-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.qn-teoria-status--confirmada {
+  background: color-mix(in srgb, var(--color-success) 20%, var(--bg-card));
+  border-color: var(--color-success);
+  color: color-mix(in srgb, var(--color-success) 85%, var(--text-main));
+}
+.qn-teoria-status--descartada {
+  background: color-mix(in srgb, var(--danger) 15%, var(--bg-card));
+  border-color: var(--danger);
+  color: color-mix(in srgb, var(--danger) 85%, var(--text-main));
+}
+.qn-teoria-votos {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 4px;
+  border-top: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
+}
+.qn-voto {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-sec);
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+.qn-voto:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.qn-voto--sim {
+  border-color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 18%, var(--bg-card));
+  color: color-mix(in srgb, var(--color-success) 90%, var(--text-main));
+}
+.qn-voto--nao {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, var(--bg-card));
+  color: color-mix(in srgb, var(--danger) 90%, var(--text-main));
+}
+.qn-voto-saldo {
+  min-width: 22px;
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-sec);
+}
+
+
+/* ─── Ligações avançadas (Subetapa 4b) ──────────────────────────────────── */
+.qa-btn--texto {
+  width: auto;
+  padding: 0 7px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.qa-cor-hex {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.qa-cor-hex::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.qa-cor-hex::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
+}
+.qa-rotulo--teoria {
+  border-style: dashed;
+}
+.qa-rotulo--fato {
+  font-weight: 700;
+}
+
+
+/* ─── Sincronização Wiki (Subetapa 4c) ──────────────────────────────────── */
+.qa-selo-wiki {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--info);
+}
+.qt-ferr-select {
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface, var(--bg-card));
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+
+/* ─── Cartão de Mapa (Subetapa 4d) ──────────────────────────────────────── */
+.qn-mapa-cartao {
+  padding: 6px;
+}
+.qn-mapa-selo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-sec);
+}
+
+
+/* ─── Modos, Pontas Soltas e Filtros (Subetapa 4e) ──────────────────────── */
+/* Usa box-shadow em vez de outline para compor sem conflito com seleção e "por autor". */
+.qn-ponta-solta .qn {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-bonus) 80%, transparent);
+}
+.qv-filtros {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.qv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.qv-chip {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-surface, var(--bg-card));
+  color: var(--text-sec);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+.qv-chip--on {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary, #fff);
+}
+.qv-dias {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--text-sec);
+}
+.qv-dia-campo {
+  width: 78px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-surface, var(--bg-card));
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.78rem;
+}
+@media print {
+  .qv, .qt-barra, .qt-direita, .qg, .qt-gaveta-abrir, .react-flow__controls, .react-flow__minimap {
+    display: none !important;
+  }
+}
+
+
+/* ─── Responsividade Mobile (Subetapa 4f) ───────────────────────────────── */
+@media (max-width: 720px) {
+  .qv-barra {
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+  }
+  .qa-barra {
+    max-width: calc(100vw - 24px);
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .qt-barra {
+    max-width: calc(100vw - 24px);
+    overflow-x: auto;
+  }
+}
+
+
+/* ─── Ajustes visuais: toast discreto e limpar lixeira ──────────────────── */
+.qt-toast {
+  position: fixed;
+  left: 50%;
+  top: 66px;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--text-main) 18%, transparent);
+  font-size: 0.84rem;
+  font-weight: 500;
+  pointer-events: none;
+}
+.ql-esvaziar {
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--danger) 55%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-card));
+  color: var(--danger);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ql-esvaziar:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 22%, var(--bg-card));
+}
+.ql-esvaziar:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+
+/* ─── Ações da Wiki na Gaveta ───────────────────────────────────────────── */
+.qg-wiki-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.qg-wiki-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface, var(--bg-card));
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.qg-wiki-btn--on {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary, #fff);
+}
+.qg-wiki-select {
+  flex: 1 1 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface, var(--bg-card));
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
 }

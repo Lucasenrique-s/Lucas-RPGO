@@ -51,6 +51,12 @@
   cursor: pointer;
   font: inherit;
 }
+a.diario-aba {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  text-decoration: none;
+}
 .diario-aba[aria-pressed="true"] {
   background: var(--primary);
   color: var(--on-primary, #fff);
@@ -1007,4 +1013,112 @@
 .diario-editores-painel .diario-aviso {
   margin: 0 0 4px;
   font-size: 0.8rem;
+}
+
+
+/* ─── Busca Global (Ctrl+K) ─────────────────────────────────────────────── */
+.diario-busca-atalho {
+  margin-left: auto;
+}
+.diario-busca-atalho kbd {
+  margin-left: 4px;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+.diario-paleta-fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: start center;
+  padding: 12vh 16px 16px;
+  background: color-mix(in srgb, #000 55%, transparent);
+  backdrop-filter: blur(4px);
+}
+.diario-paleta {
+  width: min(560px, 100%);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-card);
+  box-shadow: 0 20px 50px color-mix(in srgb, #000 40%, transparent);
+  overflow: hidden;
+}
+.diario-paleta-topo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.diario-paleta-topo input {
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-size: 0.96rem;
+}
+.diario-paleta-topo button {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-sec);
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+.diario-paleta-lista {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+.diario-paleta-lista button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.diario-paleta-lista button:hover {
+  background: var(--bg-surface, var(--bg-page));
+}
+.diario-paleta-tit {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.diario-paleta-det {
+  color: var(--text-sec);
+  font-size: 0.78rem;
+}
+.diario-paleta-grupo {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-sec);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.diario-paleta-vazio {
+  padding: 18px;
+  text-align: center;
+  color: var(--text-sec);
+  font-size: 0.88rem;
 }

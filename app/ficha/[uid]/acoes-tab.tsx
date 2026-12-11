@@ -144,11 +144,9 @@ import { SecaoRecolhivel } from "./secao-recolhivel";
 import { useCatalogoTiposCompleto } from "@/components/tipos-dano/tipos-dano";
 import { cartaDeAcao, type AcaoCarta, type ContextoCartas } from "@/components/carta/conversores";
 import {
-  AlternarVisao,
   CartaNaGrade,
+  MenuCarta,
   ModalCartaFicha,
-  NomeQueAbreCarta,
-  useModoCartas,
   useVisao,
   type CartaAberta,
 } from "@/components/carta/na-ficha";
@@ -948,10 +946,9 @@ export function AcoesTab({
     () => acoes.map((x) => ({ id: x.id, nome: x.nome, tipo: x.tipo, tecnica: x.tecnica, grau: x.grau })),
     [acoes],
   );
-  // Protótipo das cartas (?cartas=a|b, só em desenvolvimento; components/carta/na-ficha.tsx).
-  const modoCartas = useModoCartas();
-  const [visao, setVisao] = useVisao("acoes", modoCartas);
-  const [cartaAberta, setCartaAberta] = useState<CartaAberta | null>(null);
+  const [visao] = useVisao();
+  const [cartaAbertaId, setCartaAbertaId] = useState<string | null>(null);
+  const cartasVisiveis: { id: string; aberta: CartaAberta }[] = [];
   const catalogoTiposCartas = useCatalogoTiposCompleto();
   const ctxCartas = useMemo<ContextoCartas>(
     () => ({
@@ -1645,7 +1642,6 @@ export function AcoesTab({
         busca={busca}
         onBusca={setBusca}
         rotulo="ação"
-        aoLado={modoCartas === "b" && <AlternarVisao visao={visao} onVisao={setVisao} />}
         filtros={FILTROS}
         filtro={filtro}
         onFiltro={setFiltro}
@@ -2086,18 +2082,73 @@ export function AcoesTab({
                       } as AcaoCarta,
                       ctxCartas,
                       contextoDaAcao(contextoBaseRico, fichaRica, acao, efeitosAcao, lerDuracao(acao.duracao)),
+                      { acerto: bonusAtq, cd },
                     );
-                  const abrirCarta = () =>
-                    setCartaAberta({ carta: cartaDaAcao(), usar: usarDaCarta, onEditar: () => abrirEdit(acao) });
+                  const abertaObj: CartaAberta = {
+                    carta: cartaDaAcao(),
+                    usar: usarDaCarta,
+                    onEditar: () => abrirEdit(acao),
+                  };
+                  if (visao === "cartas") {
+                    cartasVisiveis.push({ id: origem.id, aberta: abertaObj });
+                  }
+                  const abrirCarta = () => setCartaAbertaId(origem.id);
                   if (visao === "cartas") {
                     return (
                       <CartaNaGrade
                         key={origem.id}
-                        carta={cartaDaAcao()}
+                        carta={abertaObj.carta}
                         travada={travada}
                         onAbrir={abrirCarta}
+                        reordenar={
+                          podeArrastar && !ehTemporario(acao.id)
+                            ? {
+                                item: reordenar.item(origem.id),
+                                alca: reordenar.alca(origem.id),
+                                vaga: reordenar.vaga(origem.id),
+                              }
+                            : undefined
+                        }
                         rodape={
                           <>
+                            {formas.length > 1 && (
+                              <div className="ficha-carta-formas" role="group" aria-label="Formas">
+                                {formas.map((f) => (
+                                  <button
+                                    type="button"
+                                    key={f.id}
+                                    className={`acao-forma${f.id === acao.id ? " ativo" : ""}`}
+                                    aria-pressed={f.id === acao.id}
+                                    onClick={() => setFormaAtiva((s) => ({ ...s, [origem.id]: f.id }))}
+                                  >
+                                    {f.nome}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {pendente && (
+                              <div className="ficha-carta-pendente">
+                                <i className="fas fa-crosshairs" />
+                                <span>
+                                  {pendente.alvos.map((a) => a.nome).join(", ")}
+                                  {pendente.etapa === "ataque" ? " · acerto" : " · dano"}
+                                </span>
+                                {oferecidas.map((x) => (
+                                  <button
+                                    key={x.id}
+                                    type="button"
+                                    className="acao-oferta-atalho"
+                                    title={`Ir até ${x.nome}`}
+                                    onClick={() => {
+                                      const card = document.querySelector<HTMLElement>(`[data-acao-id="${CSS.escape(x.id)}"]`);
+                                      card?.scrollIntoView({ block: "center", behavior: "smooth" });
+                                    }}
+                                  >
+                                    <i className="fas fa-bell" /> {x.nome}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                             {usarDaCarta && (
                               <button
                                 type="button"
@@ -2118,6 +2169,12 @@ export function AcoesTab({
                             >
                               <i className="fas fa-edit" />
                             </button>
+                            <MenuCarta
+                              itens={[
+                                { rotulo: "Duplicar", icone: "fa-copy", onClick: () => abrirCopia(acao) },
+                                { rotulo: "Apagar", icone: "fa-trash", onClick: () => apagar(acao.id), perigo: true },
+                              ]}
+                            />
                           </>
                         }
                       />
@@ -2177,9 +2234,7 @@ export function AcoesTab({
                         <i className="fas fa-trash" />
                       </button>
                       <div>
-                        <NomeQueAbreCarta modo={modoCartas} className="card-title" onAbrir={abrirCarta}>
-                          {acao.nome}
-                        </NomeQueAbreCarta>
+                        <div className="card-title">{acao.nome}</div>
                         {formas.length > 1 && (
                           <div className="acao-formas" role="group" aria-label="Formas">
                             {formas.map((f) => (
@@ -2582,7 +2637,20 @@ export function AcoesTab({
       {alvo.modal}
       {alvosDoCombate.modal}
       {uso.modal}
-      <ModalCartaFicha aberta={cartaAberta} onFechar={() => setCartaAberta(null)} />
+      <ModalCartaFicha
+        aberta={cartasVisiveis.find((x) => x.id === cartaAbertaId)?.aberta ?? null}
+        onFechar={() => setCartaAbertaId(null)}
+        onNavegar={
+          cartasVisiveis.length > 1 && cartaAbertaId
+            ? (passo) => {
+                const i = cartasVisiveis.findIndex((x) => x.id === cartaAbertaId);
+                if (i >= 0) {
+                  setCartaAbertaId(cartasVisiveis[(i + passo + cartasVisiveis.length) % cartasVisiveis.length].id);
+                }
+              }
+            : undefined
+        }
+      />
 
       {modalAberto && (
         <div className="modal-overlay" onClick={fecharModal}>

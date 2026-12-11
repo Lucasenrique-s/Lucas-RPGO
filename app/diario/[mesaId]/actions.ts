@@ -10,6 +10,9 @@ import { ErroDeUso, executar as executarEm } from "@/lib/acoes";
 import { acessoAoDiario, podeApagarDiario, podeEscreverDiario, podeLerDiario, recalcularMencoes, resolverNovos, type AcessoDiario } from "@/lib/diario";
 import { corValida } from "@/lib/diario-capa";
 import { instanteDaSessaoAnterior } from "@/lib/diario-sessao";
+import { colunasDoTexto } from "@/lib/diario/documento";
+import { MAX_VERSOES, fichaRestaurada, guardarVersao } from "@/lib/diario-versoes";
+import { lerExtras, lerValores } from "@/lib/diario/paginas";
 import {
   LIMITES_DIARIO as L,
   RELACAO_FICHA,
@@ -33,7 +36,8 @@ async function autorizar(mesaId: string): Promise<AcessoDiario> {
 
 // Revalida a página e avisa os outros da mesa (Broadcast sem conteúdo, depois da resposta).
 const revalidar = (mesaId: string) => {
-  revalidatePath(`/diario/${mesaId}`);
+  // "layout": inclui as rotas de dentro (a wiki nova em /diario/[mesaId]/wiki).
+  revalidatePath(`/diario/${mesaId}`, "layout");
   after(() => avisarDiario(mesaId, { tipo: "ficha" }));
 };
 
@@ -371,26 +375,6 @@ async function gravarNotasWiki(tx: Prisma.TransactionClient, mesaId: string, aut
   if (minhas.length) await tx.diarioWikiNota.createMany({ data: minhas.map((n) => ({ fichaId, notaId: n.id })), skipDuplicates: true });
 }
 
-const MAX_VERSOES = 30;
-
-// Guarda o estado atual da página antes de uma edição; mantém só as últimas versões.
-async function guardarVersao(
-  tx: Prisma.TransactionClient,
-  f: { id: string; nome: string; apelidos: string[]; campos: Prisma.JsonValue; resumo: string },
-  editorId: string,
-) {
-  await tx.diarioFichaVersao.create({
-    data: { fichaId: f.id, editorId, nome: f.nome, apelidos: f.apelidos, campos: (f.campos ?? {}) as Prisma.InputJsonValue, resumo: f.resumo },
-  });
-  const velhas = await tx.diarioFichaVersao.findMany({
-    where: { fichaId: f.id },
-    orderBy: { criadaEm: "desc" },
-    skip: MAX_VERSOES,
-    select: { id: true },
-  });
-  if (velhas.length) await tx.diarioFichaVersao.deleteMany({ where: { id: { in: velhas.map((v) => v.id) } } });
-}
-
 // Torna uma ficha pública (ou privada de novo). Só o autor. Publicar uma ficha
 // com o mesmo nome de uma pública já existente devolve o conflito: o cliente
 // pergunta e chama `mesclarFichaDiario` ou repete com `ignorarConflito`.
@@ -480,7 +464,16 @@ export async function listarVersoesFichaDiario(mesaId: string, fichaId: string) 
     const f = await prisma.diarioFicha.findFirst({ where: { id: fichaId, mesaId } });
     if (!f || !podeLerDiario(acesso, f)) throw new ErroDeUso("Página não encontrada.");
     const v = await prisma.diarioFichaVersao.findMany({ where: { fichaId }, orderBy: { criadaEm: "desc" }, take: MAX_VERSOES });
-    return { versoes: v.map((x) => ({ id: x.id, editorId: x.editorId, nome: x.nome, resumo: x.resumo, criadaEm: x.criadaEm.toISOString() })) };
+    return {
+      versoes: v.map((x) => ({
+        id: x.id,
+        editorId: x.editorId,
+        nome: x.nome,
+        resumo: x.resumo,
+        criadaEm: x.criadaEm.toISOString(),
+        ficha: x.valores === null ? null : { categoriaId: x.categoriaId, valores: lerValores(x.valores), extras: lerExtras(x.extras) },
+      })),
+    };
   });
 }
 
@@ -494,7 +487,18 @@ export async function restaurarVersaoFichaDiario(mesaId: string, versaoId: strin
       const f = await tx.diarioFicha.findFirst({ where: { id: v.fichaId, mesaId } });
       if (!f || !podeEscreverDiario(acesso, f)) throw new ErroDeUso("Página não encontrada.");
       await guardarVersao(tx, f, acesso.userId);
-      await tx.diarioFicha.update({ where: { id: f.id }, data: { nome: v.nome, apelidos: v.apelidos, campos: (v.campos ?? {}) as Prisma.InputJsonValue, resumo: v.resumo } });
+      await tx.diarioFicha.update({
+        where: { id: f.id },
+        data: {
+          nome: v.nome,
+          apelidos: v.apelidos,
+          campos: (v.campos ?? {}) as Prisma.InputJsonValue,
+          resumo: v.resumo,
+          resumoJson: colunasDoTexto(v.resumo).doc as Prisma.InputJsonValue,
+          resumoTexto: colunasDoTexto(v.resumo).texto,
+          ...(await fichaRestaurada(tx, mesaId, f.categoriaId, v)),
+        },
+      });
       await recalcularMencoes(tx, mesaId, "ficha", f.id, v.resumo);
     });
     revalidar(mesaId);

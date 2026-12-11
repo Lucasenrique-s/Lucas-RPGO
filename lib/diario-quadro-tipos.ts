@@ -1,6 +1,25 @@
 // Tipos e constantes dos quadros de investigação. Puro (sem banco, sem React).
 
 import type { PermissoesQuadro } from "./diario-quadro-permissao";
+import type { CategoriaVisual, ResumoVotos, StatusTeoria } from "./diario/quadro-cartoes";
+import type { DirecaoLigacao, PontoEncaixe, TipoLigacao } from "./diario/quadro-ligacoes";
+import type { FatoProjetado } from "./diario/quadro-sinc";
+
+export type { CategoriaVisual, DirecaoLigacao, FatoProjetado as FatoQuadroDTO, PontoEncaixe, ResumoVotos, StatusTeoria, TipoLigacao };
+
+export type RelacaoResumoDTO = {
+  id: string;
+  deId: string;
+  paraId: string;
+  ida: string;
+  volta: string;
+};
+
+export type ColecaoResumoDTO = {
+  id: string;
+  nome: string;
+  paginaIds: string[];
+};
 
 export const TIPOS_QUADRO = ["mesa", "pessoal"] as const;
 export type TipoQuadro = (typeof TIPOS_QUADRO)[number];
@@ -8,7 +27,7 @@ export type TipoQuadro = (typeof TIPOS_QUADRO)[number];
 export const NIVEIS_ACESSO = ["ver", "editar"] as const;
 export type NivelAcesso = (typeof NIVEIS_ACESSO)[number];
 
-export const TIPOS_CARTAO = ["postit", "pagina", "nota", "sessao", "imagem", "moldura", "texto"] as const;
+export const TIPOS_CARTAO = ["postit", "pagina", "nota", "sessao", "imagem", "moldura", "texto", "teoria", "mapa"] as const;
 export type TipoCartao = (typeof TIPOS_CARTAO)[number];
 
 // Cartões que apontam para algo do diário (a prévia vem de lá).
@@ -87,6 +106,7 @@ export type QuadroResumoDTO = {
   // Só quando o quadro foi compartilhado com a pessoa.
   nivel: NivelAcesso | null;
   cartoes: number;
+  sincronizar: boolean;
   fundoUrl: string | null;
   atualizadoEm: string;
   permissoes: PermissoesQuadro;
@@ -110,6 +130,12 @@ export type CartaoDTO = {
   alinhamento: Alinhamento;
   corTexto: CorTexto;
   negrito: boolean;
+  italico: boolean;
+  // Diário v3: teoria (status e votos), alfinete dentro de mapa (paiId) e dia no mundo.
+  status: StatusTeoria | null;
+  paiId: string | null;
+  dia: number | null;
+  votos?: ResumoVotos;
   refId: string | null;
   url: string | null;
   autorId: string;
@@ -124,9 +150,17 @@ export type LigacaoDTO = {
   deId: string;
   paraId: string;
   rotulo: string;
-  cor: CorLigacao;
+  cor: string;
   traco: TracoLigacao;
   seta: boolean;
+  tipo: TipoLigacao;
+  status: StatusTeoria | null;
+  direcao: DirecaoLigacao;
+  volta: string | null;
+  pontoDe: PontoEncaixe | null;
+  pontoPara: PontoEncaixe | null;
+  rotuloDx: number;
+  rotuloDy: number;
   autorId: string;
   oculto: boolean;
   reveladoSessaoId: string | null;
@@ -138,6 +172,7 @@ export type RefPaginaDTO = {
   id: string;
   nome: string;
   tipo: string;
+  categoriaId: string | null;
   fotoUrl: string | null;
   previa: string;
   visibilidade: string;
@@ -168,8 +203,13 @@ export type ConteudoQuadroDTO = {
   cartoes: CartaoDTO[];
   ligacoes: LigacaoDTO[];
   paginas: RefPaginaDTO[];
+  categorias: CategoriaVisual[];
   notas: RefNotaDTO[];
   sessoes: RefSessaoDTO[];
+  sincronizar: boolean;
+  fatos: FatoProjetado[];
+  relacoes: RelacaoResumoDTO[];
+  colecoes: ColecaoResumoDTO[];
   // Sessão em que os cartões novos nascem (a ativa, ou a mais recente).
   sessaoAtualId: string | null;
 };
@@ -183,6 +223,8 @@ export const FONTE_PADRAO: Record<TipoCartao, number> = {
   imagem: 13,
   moldura: 16,
   texto: 28,
+  teoria: 14,
+  mapa: 13,
 };
 
 // Tamanho de um cartão novo, por tipo.
@@ -194,6 +236,8 @@ export const TAMANHO_PADRAO: Record<TipoCartao, { largura: number; altura: numbe
   imagem: { largura: 260, altura: 200 },
   moldura: { largura: 520, altura: 340 },
   texto: { largura: 280, altura: 56 },
+  teoria: { largura: 240, altura: 170 },
+  mapa: { largura: 640, altura: 440 },
 };
 
 // Imagem de fundo (o quadro vira mapa) com o tamanho dela em pixels.
@@ -207,8 +251,12 @@ export type MudancasQuadroDTO = {
   ligacoes: LigacaoDTO[];
   ligacoesRemovidas: string[];
   paginas: RefPaginaDTO[];
+  categorias?: CategoriaVisual[];
   notas: RefNotaDTO[];
   sessoes: RefSessaoDTO[];
+  sincronizar?: boolean;
+  fatos?: FatoProjetado[];
+  relacoes?: RelacaoResumoDTO[];
   // O fundo (mapa) do quadro, pra quem está nele ver a troca na hora.
   fundo: FundoQuadro;
 };

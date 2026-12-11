@@ -37,9 +37,30 @@ import {
   type ItemLixeiraDTO,
   type LigacaoDTO,
   type MudancasQuadroDTO,
+  type ResumoVotos,
+  type StatusTeoria,
   type TipoCartao,
   type TracoLigacao,
 } from "@/lib/diario-quadro-tipos";
+import {
+  ehStatusTeoria,
+  ehValorVoto,
+  resumirVotos,
+  type ValorVoto,
+} from "@/lib/diario/quadro-cartoes";
+import {
+  ehCorLigacaoValida,
+  ehDirecaoLigacao,
+  ehPontoEncaixe,
+  ehTipoLigacao,
+  limitarDeslocamentoRotulo,
+  normalizarCorLigacao,
+  type DirecaoLigacao,
+  type PontoEncaixe,
+  type TipoLigacao,
+} from "@/lib/diario/quadro-ligacoes";
+import { classificarFatosLocaisParaWiki } from "@/lib/diario/quadro-sinc";
+import { canonica, chaveRelacao, voltaDe } from "@/lib/diario/relacoes";
 
 const executar = <T extends object = object>(corpo: () => Promise<T | void>) => executarEm("diario-quadro", corpo);
 
@@ -81,10 +102,10 @@ function textoCartao(v: unknown): string {
 }
 
 // Formatação do texto: valores soltos, cada um validado (fonte nula volta ao tamanho padrão do tipo).
-type Formato = { fonte?: number | null; alinhamento?: Alinhamento; corTexto?: CorTexto; negrito?: boolean };
+type Formato = { fonte?: number | null; alinhamento?: Alinhamento; corTexto?: CorTexto; negrito?: boolean; italico?: boolean };
 
-function lerFormato(m: Formato): { fonteTamanho?: number | null; alinhamento?: Alinhamento; corTexto?: CorTexto; negrito?: boolean } {
-  const out: { fonteTamanho?: number | null; alinhamento?: Alinhamento; corTexto?: CorTexto; negrito?: boolean } = {};
+function lerFormato(m: Formato): { fonteTamanho?: number | null; alinhamento?: Alinhamento; corTexto?: CorTexto; negrito?: boolean; italico?: boolean } {
+  const out: { fonteTamanho?: number | null; alinhamento?: Alinhamento; corTexto?: CorTexto; negrito?: boolean; italico?: boolean } = {};
   if (m.fonte !== undefined) {
     if (m.fonte === null) out.fonteTamanho = null;
     else if (typeof m.fonte === "number" && Number.isFinite(m.fonte)) out.fonteTamanho = Math.max(FONTE_MIN, Math.min(FONTE_MAX, Math.round(m.fonte)));
@@ -99,6 +120,7 @@ function lerFormato(m: Formato): { fonteTamanho?: number | null; alinhamento?: A
     out.corTexto = m.corTexto;
   }
   if (m.negrito !== undefined) out.negrito = m.negrito === true;
+  if (m.italico !== undefined) out.italico = m.italico === true;
   return out;
 }
 
@@ -162,10 +184,13 @@ export type NovoCartao = {
   refId?: string | null;
   url?: string | null;
   formato?: FormatoCartao;
+  status?: StatusTeoria | null;
+  paiId?: string | null;
+  dia?: number | null;
 } & Formato;
 
 export async function criarCartoesQuadro(mesaId: string, quadroId: string, novos: NovoCartao[]) {
-  return executar(async () => {
+  return executar<{ jaExistentes?: Record<string, string> }>(async () => {
     const acesso = await autorizar(mesaId);
     await quadroEditavel(mesaId, quadroId, acesso);
     if (!Array.isArray(novos) || novos.length === 0) return;
@@ -174,11 +199,27 @@ export async function criarCartoesQuadro(mesaId: string, quadroId: string, novos
     const ativos = await prisma.diarioCartao.count({ where: { quadroId, apagadoEm: null } });
     if (ativos + novos.length > L.cartoes) throw new ErroDeUso(`O quadro chegou a ${L.cartoes} cartões. Apague alguns para criar outros.`);
 
+    // Impede página duplicada no mesmo quadro (diario_cartoes_quadro_pagina_key).
+    const paginasRefIds = novos
+      .filter((n) => n.tipo === "pagina" && typeof n.refId === "string" && UUID.test(n.refId))
+      .map((n) => n.refId as string);
+    const jaExistentes: Record<string, string> = {};
+    if (paginasRefIds.length > 0) {
+      const existentes = await prisma.diarioCartao.findMany({
+        where: { quadroId, tipo: "pagina", refId: { in: paginasRefIds }, apagadoEm: null },
+        select: { id: true, refId: true },
+      });
+      for (const e of existentes) {
+        if (e.refId) jaExistentes[e.refId] = e.id;
+      }
+    }
+
     const sessao =
       (await prisma.sessao.findFirst({ where: { mesaId, encerradaEm: null }, select: { id: true } })) ??
       (await prisma.sessao.findFirst({ where: { mesaId }, orderBy: { iniciadaEm: "desc" }, select: { id: true } }));
 
     const dados: Prisma.DiarioCartaoCreateManyInput[] = [];
+    const vistosNoLote = new Set<string>();
     for (const n of novos) {
       if (!ehTipoCartao(n.tipo)) throw new ErroDeUso("Tipo de cartão inválido.");
       const padrao = TAMANHO_PADRAO[n.tipo];
@@ -186,8 +227,13 @@ export async function criarCartoesQuadro(mesaId: string, quadroId: string, novos
       let refId: string | null = null;
       if (ehTipoReferencia(n.tipo)) {
         refId = idValido(n.refId);
+        if (n.tipo === "pagina") {
+          if (jaExistentes[refId] || vistosNoLote.has(refId)) continue;
+          vistosNoLote.add(refId);
+        }
         await conferirReferencia(mesaId, acesso, n.tipo, refId);
       }
+      const status = n.tipo === "teoria" ? (ehStatusTeoria(n.status) ? n.status : "aberta") : null;
       dados.push({
         id: idValido(n.id),
         quadroId,
@@ -198,22 +244,28 @@ export async function criarCartoesQuadro(mesaId: string, quadroId: string, novos
         y: g.y ?? 0,
         largura: g.largura ?? padrao.largura,
         altura: g.altura ?? padrao.altura,
-        cor: ehCorCartao(n.cor) ? n.cor : "amarelo",
+        cor: ehCorCartao(n.cor) ? n.cor : n.tipo === "teoria" ? "roxo" : "amarelo",
         texto: n.tipo === "pagina" || n.tipo === "nota" || n.tipo === "sessao" ? "" : textoCartao(n.texto),
         ...lerFormato(n),
+        status,
+        paiId: typeof n.paiId === "string" && UUID.test(n.paiId) ? n.paiId : null,
+        dia: typeof n.dia === "number" && Number.isFinite(n.dia) ? Math.round(n.dia) : null,
         refId,
-        url: n.tipo === "imagem" ? urlImagem(n.url) : null,
+        url: n.tipo === "imagem" || n.tipo === "mapa" ? urlImagem(n.url) : null,
         sessaoId: sessao?.id ?? null,
       });
     }
-    await prisma.diarioCartao.createMany({ data: dados });
-    await tocar(quadroId);
-    revalidatePath(`/diario/${mesaId}`);
+    if (dados.length > 0) {
+      await prisma.diarioCartao.createMany({ data: dados });
+      await tocar(quadroId);
+    }
+    return Object.keys(jaExistentes).length > 0 ? { jaExistentes } : undefined;
   });
 }
 
 export type MudancaCartao = {
   id: string;
+  tipo?: "imagem" | "mapa";
   x?: number;
   y?: number;
   largura?: number;
@@ -222,6 +274,9 @@ export type MudancaCartao = {
   cor?: CorCartao;
   texto?: string;
   formato?: FormatoCartao;
+  status?: StatusTeoria | null;
+  paiId?: string | null;
+  dia?: number | null;
   // Só o narrador, no quadro da mesa.
   oculto?: boolean;
   reveladoSessaoId?: string | null;
@@ -256,6 +311,21 @@ export async function atualizarCartoesQuadro(mesaId: string, quadroId: string, m
         if (!ehFormatoCartao(m.formato)) throw new ErroDeUso("Formato inválido.");
         data.formato = m.formato;
       }
+      if (m.tipo !== undefined) {
+        if ((c.tipo === "imagem" || c.tipo === "mapa") && (m.tipo === "imagem" || m.tipo === "mapa")) {
+          data.tipo = m.tipo;
+        }
+      }
+      if (m.status !== undefined) {
+        if (m.status !== null && !ehStatusTeoria(m.status)) throw new ErroDeUso("Status inválido.");
+        data.status = m.status;
+      }
+      if (m.paiId !== undefined) {
+        data.paiId = m.paiId === null ? null : idValido(m.paiId);
+      }
+      if (m.dia !== undefined) {
+        data.dia = m.dia === null ? null : (typeof m.dia === "number" && Number.isFinite(m.dia) ? Math.round(m.dia) : null);
+      }
       if (m.oculto !== undefined) {
         if (!podeOcultarNoQuadro(acesso, q)) throw new ErroDeUso("Só o narrador oculta e revela no quadro da mesa.");
         Object.assign(data, await dadosDeRevelacao(mesaId, m.oculto === true, m.reveladoSessaoId));
@@ -266,6 +336,40 @@ export async function atualizarCartoesQuadro(mesaId: string, quadroId: string, m
     if (ops.length === 0) return;
     await prisma.$transaction(ops);
     await tocar(quadroId);
+  });
+}
+
+export async function alternarVotoCartaoQuadro(mesaId: string, quadroId: string, cartaoId: string, valor: ValorVoto) {
+  return executar<{ votos: ResumoVotos }>(async () => {
+    const acesso = await autorizar(mesaId);
+    const { q, comp } = await quadroEditavel(mesaId, quadroId, acesso);
+    if (!ehValorVoto(valor)) throw new ErroDeUso("Voto inválido.");
+    const c = await prisma.diarioCartao.findFirst({
+      where: { id: idValido(cartaoId), quadroId, apagadoEm: null },
+      select: { id: true, tipo: true, oculto: true },
+    });
+    if (!c || c.tipo !== "teoria" || !podeEditarCartao(acesso, q, c, comp)) {
+      throw new ErroDeUso("Cartão de teoria não encontrado.");
+    }
+
+    const chave = { cartaoId_userId: { cartaoId: c.id, userId: acesso.userId } };
+    const atual = await prisma.diarioVoto.findUnique({ where: chave, select: { valor: true } });
+    if (atual && atual.valor === valor) {
+      await prisma.diarioVoto.delete({ where: chave });
+    } else {
+      await prisma.diarioVoto.upsert({
+        where: chave,
+        create: { cartaoId: c.id, userId: acesso.userId, valor },
+        update: { valor },
+      });
+    }
+
+    // Atualiza atualizadoEm do cartão para aparecer em mudancasDesde.
+    await prisma.diarioCartao.update({ where: { id: c.id }, data: { atualizadoEm: new Date() } });
+    await tocar(quadroId);
+
+    const todos = await prisma.diarioVoto.findMany({ where: { cartaoId: c.id }, select: { userId: true, valor: true } });
+    return { votos: resumirVotos(todos, acesso.userId) };
   });
 }
 
@@ -300,29 +404,82 @@ export async function apagarCartoesQuadro(mesaId: string, quadroId: string, ids:
 
 export type DadosLigacao = {
   rotulo?: string;
-  cor?: CorLigacao;
+  cor?: string;
   traco?: TracoLigacao;
   seta?: boolean;
+  tipo?: TipoLigacao;
+  status?: StatusTeoria | null;
+  direcao?: DirecaoLigacao;
+  volta?: string | null;
+  pontoDe?: PontoEncaixe | null;
+  pontoPara?: PontoEncaixe | null;
+  rotuloDx?: number;
+  rotuloDy?: number;
   // Só o narrador, no quadro da mesa.
   oculto?: boolean;
   reveladoSessaoId?: string | null;
 };
 
 function lerLigacao(d: DadosLigacao) {
-  const out: { rotulo?: string; cor?: CorLigacao; traco?: TracoLigacao; seta?: boolean } = {};
+  const out: {
+    rotulo?: string;
+    cor?: string;
+    traco?: TracoLigacao;
+    seta?: boolean;
+    tipo?: TipoLigacao;
+    status?: StatusTeoria | null;
+    direcao?: DirecaoLigacao;
+    volta?: string | null;
+    pontoDe?: PontoEncaixe | null;
+    pontoPara?: PontoEncaixe | null;
+    rotuloDx?: number;
+    rotuloDy?: number;
+  } = {};
   if (d.rotulo !== undefined) {
     if (typeof d.rotulo !== "string" || d.rotulo.length > L.rotulo) throw new ErroDeUso(`O rótulo passa de ${L.rotulo} caracteres.`);
     out.rotulo = d.rotulo.trim();
   }
   if (d.cor !== undefined) {
-    if (!ehCorLigacao(d.cor)) throw new ErroDeUso("Cor inválida.");
-    out.cor = d.cor;
+    if (!ehCorLigacaoValida(d.cor)) throw new ErroDeUso("Cor inválida.");
+    out.cor = normalizarCorLigacao(d.cor);
   }
   if (d.traco !== undefined) {
     if (!ehTracoLigacao(d.traco)) throw new ErroDeUso("Traço inválido.");
     out.traco = d.traco;
   }
-  if (d.seta !== undefined) out.seta = d.seta === true;
+  if (d.direcao !== undefined) {
+    if (!ehDirecaoLigacao(d.direcao)) throw new ErroDeUso("Direção inválida.");
+    out.direcao = d.direcao;
+    out.seta = d.direcao === "ida" || d.direcao === "ambas";
+  } else if (d.seta !== undefined) {
+    out.seta = d.seta === true;
+    out.direcao = out.seta ? "ida" : "nenhuma";
+  }
+  if (d.tipo !== undefined) {
+    if (!ehTipoLigacao(d.tipo)) throw new ErroDeUso("Tipo de ligação inválido.");
+    out.tipo = d.tipo;
+  }
+  if (d.status !== undefined) {
+    if (d.status !== null && !ehStatusTeoria(d.status)) throw new ErroDeUso("Status inválido.");
+    out.status = d.status;
+  }
+  if (d.volta !== undefined) {
+    if (d.volta !== null && (typeof d.volta !== "string" || d.volta.length > L.rotulo)) throw new ErroDeUso(`O rótulo de volta passa de ${L.rotulo} caracteres.`);
+    out.volta = d.volta ? d.volta.trim() : null;
+  }
+  if (d.pontoDe !== undefined) {
+    if (d.pontoDe !== null && !ehPontoEncaixe(d.pontoDe)) throw new ErroDeUso("Ponto de encaixe inválido.");
+    out.pontoDe = d.pontoDe;
+  }
+  if (d.pontoPara !== undefined) {
+    if (d.pontoPara !== null && !ehPontoEncaixe(d.pontoPara)) throw new ErroDeUso("Ponto de encaixe inválido.");
+    out.pontoPara = d.pontoPara;
+  }
+  if (d.rotuloDx !== undefined || d.rotuloDy !== undefined) {
+    const clamped = limitarDeslocamentoRotulo(d.rotuloDx ?? 0, d.rotuloDy ?? 0);
+    if (d.rotuloDx !== undefined) out.rotuloDx = clamped.rotuloDx;
+    if (d.rotuloDy !== undefined) out.rotuloDy = clamped.rotuloDy;
+  }
   return out;
 }
 
@@ -444,8 +601,222 @@ export async function restaurarCartoesQuadro(mesaId: string, quadroId: string, i
 
     await tocar(quadroId);
     revalidatePath(`/diario/${mesaId}`);
-    const cartoes = await prisma.diarioCartao.findMany({ where: { id: { in: idsPermitidos } } });
+    const cartoes = await prisma.diarioCartao.findMany({
+      where: { id: { in: idsPermitidos } },
+      include: { votos: { select: { userId: true, valor: true } } },
+    });
     const ligacoes = voltam.length ? await prisma.diarioLigacao.findMany({ where: { id: { in: voltam.map((l) => l.id) } } }) : [];
-    return { cartoes: cartoes.map(dtoCartaoDe), ligacoes: ligacoes.map(dtoLigacaoDe) };
+    return { cartoes: cartoes.map((c) => dtoCartaoDe(c, acesso.userId)), ligacoes: ligacoes.map(dtoLigacaoDe) };
+  });
+}
+
+export async function esvaziarLixeiraQuadro(mesaId: string, quadroId: string) {
+  return executar<{ apagados: number }>(async () => {
+    const acesso = await autorizar(mesaId);
+    const { q, comp } = await quadroEditavel(mesaId, quadroId, acesso);
+    const naLixeira = await prisma.diarioCartao.findMany({
+      where: { quadroId, apagadoEm: { not: null }, ...(acesso.narrador ? {} : { oculto: false }) },
+      select: { id: true, oculto: true, apagadoPor: true },
+    });
+    const ids = naLixeira.filter((c) => podeRestaurarCartao(acesso, q, c, comp)).map((c) => c.id);
+    if (ids.length === 0) return { apagados: 0 };
+
+    await prisma.$transaction([
+      prisma.diarioLigacao.deleteMany({
+        where: { quadroId, OR: [{ deId: { in: ids } }, { paraId: { in: ids } }] },
+      }),
+      prisma.diarioCartao.deleteMany({ where: { id: { in: ids } } }),
+    ]);
+    await tocar(quadroId);
+    revalidatePath(`/diario/${mesaId}`);
+    return { apagados: ids.length };
+  });
+}
+
+// ─── Sincronização com a Wiki (Subetapa 4c) ─────────────────────────────────
+
+export async function promoverLigacaoParaFatoQuadro(mesaId: string, quadroId: string, ligacaoId: string) {
+  return executar<{ relacaoId: string; sincronizado: boolean }>(async () => {
+    const acesso = await autorizar(mesaId);
+    const { q, comp } = await quadroEditavel(mesaId, quadroId, acesso);
+    const l = await prisma.diarioLigacao.findFirst({
+      where: { id: idValido(ligacaoId), quadroId, apagadoEm: null },
+    });
+    if (!l || !podeEditarCartao(acesso, q, l, comp)) throw new ErroDeUso("Ligação não encontrada.");
+
+    const pontas = await prisma.diarioCartao.findMany({
+      where: { id: { in: [l.deId, l.paraId] }, quadroId, apagadoEm: null },
+      select: { id: true, tipo: true, refId: true },
+    });
+    const cDe = pontas.find((p) => p.id === l.deId);
+    const cPara = pontas.find((p) => p.id === l.paraId);
+    if (!cDe || !cPara || cDe.tipo !== "pagina" || cPara.tipo !== "pagina" || !cDe.refId || !cPara.refId) {
+      throw new ErroDeUso("Só ligações entre duas páginas podem virar fato na wiki.");
+    }
+    const rotulo = l.rotulo.trim();
+    if (!rotulo) throw new ErroDeUso("Dê um rótulo à ligação antes de transformar em fato.");
+
+    const norm = canonica({ deId: cDe.refId, paraId: cPara.refId, ida: rotulo, volta: l.volta });
+    const chave = chaveRelacao(norm);
+    const existentes = await prisma.diarioRelacao.findMany({
+      where: {
+        mesaId,
+        OR: [
+          { deId: norm.deId, paraId: norm.paraId },
+          { deId: norm.paraId, paraId: norm.deId },
+        ],
+      },
+    });
+    let relacao = existentes.find((r) => chaveRelacao({ deId: r.deId, paraId: r.paraId, ida: r.verbo, volta: r.volta ?? voltaDe(r.verbo) }) === chave);
+    if (!relacao) {
+      relacao = await prisma.diarioRelacao.create({
+        data: {
+          mesaId,
+          deId: norm.deId,
+          paraId: norm.paraId,
+          verbo: norm.ida,
+          volta: norm.volta,
+          autorId: acesso.userId,
+        },
+      });
+    }
+
+    if (q.sincronizar) {
+      await prisma.$transaction([
+        prisma.diarioLigacao.update({ where: { id: l.id }, data: { apagadoEm: new Date() } }),
+        prisma.diarioQuadroFato.upsert({
+          where: { quadroId_relacaoId: { quadroId, relacaoId: relacao.id } },
+          create: {
+            quadroId,
+            relacaoId: relacao.id,
+            pontoDe: l.pontoDe,
+            pontoPara: l.pontoPara,
+            direcao: l.direcao,
+            cor: l.cor,
+            rotuloDx: l.rotuloDx,
+            rotuloDy: l.rotuloDy,
+            escondido: false,
+          },
+          update: { escondido: false },
+        }),
+      ]);
+    } else {
+      await prisma.diarioLigacao.update({ where: { id: l.id }, data: { tipo: "fato" } });
+    }
+
+    await tocar(quadroId);
+    revalidatePath(`/diario/${mesaId}`);
+    return { relacaoId: relacao.id, sincronizado: q.sincronizar };
+  });
+}
+
+export async function alternarSincronizarQuadro(
+  mesaId: string,
+  quadroId: string,
+  sincronizar: boolean,
+  enviarFatosLocais = false,
+) {
+  return executar<{ enviados: number }>(async () => {
+    const acesso = await autorizar(mesaId);
+    const { q } = await quadroEditavel(mesaId, quadroId, acesso);
+    if (q.tipo !== "mesa") throw new ErroDeUso("Apenas o quadro da mesa sincroniza com a wiki.");
+
+    let enviados = 0;
+    if (sincronizar && enviarFatosLocais) {
+      const [cartoesPag, ligacoesFato, relacoesWiki] = await Promise.all([
+        prisma.diarioCartao.findMany({
+          where: { quadroId, tipo: "pagina", apagadoEm: null, refId: { not: null } },
+          select: { id: true, refId: true },
+        }),
+        prisma.diarioLigacao.findMany({
+          where: { quadroId, tipo: "fato", apagadoEm: null },
+          select: { id: true, deId: true, paraId: true, rotulo: true, volta: true, tipo: true },
+        }),
+        prisma.diarioRelacao.findMany({ where: { mesaId } }),
+      ]);
+      const paginaPorCartao = new Map(cartoesPag.map((c) => [c.id, c.refId as string]));
+      const wikiNorm = relacoesWiki.map((r) => ({
+        id: r.id,
+        deId: r.deId,
+        paraId: r.paraId,
+        ida: r.verbo,
+        volta: r.volta ?? voltaDe(r.verbo),
+      }));
+      const { novas, jaExistemIds } = classificarFatosLocaisParaWiki(ligacoesFato, paginaPorCartao, wikiNorm);
+      for (const n of novas) {
+        await prisma.diarioRelacao.create({
+          data: { mesaId, deId: n.deId, paraId: n.paraId, verbo: n.ida, volta: n.volta, autorId: acesso.userId },
+        }).catch(() => {});
+      }
+      enviados = novas.length;
+      const paraLimpar = [...novas.map((n) => n.ligacaoId), ...jaExistemIds];
+      if (paraLimpar.length > 0) {
+        await prisma.diarioLigacao.updateMany({ where: { id: { in: paraLimpar } }, data: { apagadoEm: new Date() } });
+      }
+    }
+
+    await prisma.diarioQuadro.update({ where: { id: quadroId }, data: { sincronizar: sincronizar === true } });
+    await tocar(quadroId);
+    revalidatePath(`/diario/${mesaId}`);
+    return { enviados };
+  });
+}
+
+export type DadosFatoQuadro = {
+  pontoDe?: PontoEncaixe | null;
+  pontoPara?: PontoEncaixe | null;
+  direcao?: DirecaoLigacao;
+  cor?: string | null;
+  rotuloDx?: number;
+  rotuloDy?: number;
+  escondido?: boolean;
+};
+
+export async function atualizarFatoQuadro(mesaId: string, quadroId: string, relacaoId: string, dados: DadosFatoQuadro) {
+  return executar(async () => {
+    const acesso = await autorizar(mesaId);
+    await quadroEditavel(mesaId, quadroId, acesso);
+    idValido(relacaoId);
+
+    const update: Prisma.DiarioQuadroFatoUpdateInput = {};
+    if (dados.pontoDe !== undefined) {
+      if (dados.pontoDe !== null && !ehPontoEncaixe(dados.pontoDe)) throw new ErroDeUso("Ponto inválido.");
+      update.pontoDe = dados.pontoDe;
+    }
+    if (dados.pontoPara !== undefined) {
+      if (dados.pontoPara !== null && !ehPontoEncaixe(dados.pontoPara)) throw new ErroDeUso("Ponto inválido.");
+      update.pontoPara = dados.pontoPara;
+    }
+    if (dados.direcao !== undefined) {
+      if (!ehDirecaoLigacao(dados.direcao)) throw new ErroDeUso("Direção inválida.");
+      update.direcao = dados.direcao;
+    }
+    if (dados.cor !== undefined) {
+      if (dados.cor !== null && !ehCorLigacaoValida(dados.cor)) throw new ErroDeUso("Cor inválida.");
+      update.cor = dados.cor ? normalizarCorLigacao(dados.cor) : null;
+    }
+    if (dados.rotuloDx !== undefined || dados.rotuloDy !== undefined) {
+      const clamped = limitarDeslocamentoRotulo(dados.rotuloDx ?? 0, dados.rotuloDy ?? 0);
+      if (dados.rotuloDx !== undefined) update.rotuloDx = clamped.rotuloDx;
+      if (dados.rotuloDy !== undefined) update.rotuloDy = clamped.rotuloDy;
+    }
+    if (dados.escondido !== undefined) update.escondido = dados.escondido === true;
+
+    await prisma.diarioQuadroFato.upsert({
+      where: { quadroId_relacaoId: { quadroId, relacaoId } },
+      create: {
+        quadroId,
+        relacaoId,
+        pontoDe: (update.pontoDe as string | null | undefined) ?? null,
+        pontoPara: (update.pontoPara as string | null | undefined) ?? null,
+        direcao: (update.direcao as string | undefined) ?? "ida",
+        cor: (update.cor as string | null | undefined) ?? null,
+        rotuloDx: (update.rotuloDx as number | undefined) ?? 0,
+        rotuloDy: (update.rotuloDy as number | undefined) ?? 0,
+        escondido: (update.escondido as boolean | undefined) ?? false,
+      },
+      update,
+    });
+    await tocar(quadroId);
   });
 }

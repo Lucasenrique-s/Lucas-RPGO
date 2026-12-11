@@ -108,3 +108,8 @@
   background: rgba(255, 255, 255, 0.85);
   color: #222;
 }
+.cartas-modal-carta .carta-conteudo.carta-transborda {
+  overflow-y: auto;
+  mask-image: none;
+  scrollbar-width: thin;
+}

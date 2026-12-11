@@ -161,17 +161,21 @@ function MencaoView({ no, ctx }: { no: Extract<Atomo, { t: "ref" }>; ctx?: Conte
     texto = hoje !== undefined && Number.isFinite(dias) ? dataRelativa(dias, hoje) : undefined;
   }
   const clicavel = !!ctx?.aoAbrirRef && !m.novo && !m.apagada;
+  const palavra = (
+    <span
+      className={m.classe}
+      data-no={JSON.stringify(no)}
+      tabIndex={clicavel ? 0 : undefined}
+      role={clicavel ? "button" : undefined}
+      onClick={() => clicavel && ctx?.aoAbrirRef?.(no.tipo, no.id)}
+    >
+      {no.nome}
+    </span>
+  );
+  if (ctx?.semDica) return palavra;
   return (
     <Tooltip icone={m.info?.icone ?? ICONE_REF[no.tipo]} titulo={m.info?.titulo ?? no.nome} selo={selo} texto={texto}>
-      <span
-        className={m.classe}
-        data-no={JSON.stringify(no)}
-        tabIndex={clicavel ? 0 : undefined}
-        role={clicavel ? "button" : undefined}
-        onClick={() => clicavel && ctx?.aoAbrirRef?.(no.tipo, no.id)}
-      >
-        {no.nome}
-      </span>
+      {palavra}
     </Tooltip>
   );
 }
